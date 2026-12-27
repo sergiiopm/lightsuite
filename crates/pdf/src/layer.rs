@@ -185,7 +185,15 @@ fn content(layer: &Layer, font: &str, codes: &BTreeMap<char, usize>) -> String {
 
 /// Puts the text in its pages. Without any, it only says whether the file lets it be done.
 pub fn add(bytes: &[u8], password: Option<&str>, layers: &[Layer]) -> Result<Outcome> {
-    let mut edit = Editing::start(bytes, password, Right::Content, 4)?;
+    put(bytes, Editing::start(bytes, password, Right::Content, 4)?, layers)
+}
+
+/// The same in a copy that is only read, to take its words to another document. See [`Editing::aside`].
+pub fn aside(bytes: &[u8], password: Option<&str>, layers: &[Layer]) -> Result<Outcome> {
+    put(bytes, Editing::aside(bytes, password)?, layers)
+}
+
+fn put(bytes: &[u8], mut edit: Editing, layers: &[Layer]) -> Result<Outcome> {
     let layers: Vec<&Layer> = layers.iter().filter(|l| l.letters().any(|c| clean(&c.to_string()).next().is_some())).collect();
     if layers.is_empty() {
         return Ok(Outcome { bytes: bytes.to_vec(), lost: edit.finish()?.lost });

@@ -1,13 +1,12 @@
 /** A PDF as a Word document. What is written is unpacked and read here, without the app. */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { access, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { hands, place, run, until } from "./harness.mjs";
-import { lines, paint, pdf, scans, STORY } from "./pdf.mjs";
+import { closed, lines, NO_CHANGES, paint, pdf, scans, STORY } from "./pdf.mjs";
 
 const at = await place();
 const there = (file) => access(file).then(() => true, () => false);
@@ -31,33 +30,7 @@ async function wordsOf(file) {
   }
 }
 
-/** The same file, whose owner does not let its text be copied. The oldest protection, which changes no length. */
-function closed(bytes) {
-  const rc4 = (key, data) => {
-    const s = Array.from({ length: 256 }, (_, i) => i);
-    for (let i = 0, j = 0; i < 256; i++) { j = (j + s[i] + key[i % key.length]) & 255; [s[i], s[j]] = [s[j], s[i]]; }
-    let i = 0, j = 0;
-    return Buffer.from(data.map((byte) => { i = (i + 1) & 255; j = (j + s[i]) & 255; [s[i], s[j]] = [s[j], s[i]]; return byte ^ s[(s[i] + s[j]) & 255]; }));
-  };
-  const md5 = (...parts) => createHash("md5").update(Buffer.concat(parts)).digest();
-  const pad = Buffer.from("28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A", "hex");
-  const rights = -20;
-  const id = Buffer.alloc(16, 7);
-  const owner = rc4(md5(Buffer.concat([Buffer.from("owner"), pad]).subarray(0, 32)).subarray(0, 5), pad);
-  const p = Buffer.alloc(4);
-  p.writeInt32LE(rights);
-  const key = md5(pad, owner, p, id).subarray(0, 5);
-  let text = Buffer.from(bytes).toString("latin1");
-  text = text.replace(/(\d+) 0 obj\s*<<\/Length \d+>>stream\n([^]*?)\nendstream/g, (whole, number, inside) => {
-    const own = Buffer.from([number & 255, number >> 8, 0, 0, 0]);
-    return whole.replace(inside, () => rc4(md5(key, own).subarray(0, 10), Buffer.from(inside, "latin1")).toString("latin1"));
-  });
-  const hex = (buffer) => `<${buffer.toString("hex")}>`;
-  const lock = `/ID[${hex(id)}${hex(id)}]/Encrypt<</Filter/Standard/V 1/R 2/P ${rights}/O${hex(owner)}/U${hex(rc4(key, pad))}>>`;
-  return Buffer.from(text.replace(/trailer\s*<</, (start) => start + lock), "latin1");
-}
-
-const [offer, shut, book, scan] = ["Oferta.pdf", "Cerrado.pdf", "Libro.pdf", "Escaneo.pdf"].map(at.file);
+const [offer, shut, book, scan, fixed] = ["Oferta.pdf", "Cerrado.pdf", "Libro.pdf", "Escaneo.pdf", "Firme.pdf"].map(at.file);
 await writeFile(offer, pdf([["Oferta de obra", "Primera hoja del documento"], ["Segunda hoja y final"], ["Tercera hoja, que se quita"]]));
 await writeFile(shut, closed(pdf([["No se puede copiar"]])));
 await writeFile(book, pdf(lines(3000, "Hoja")));
@@ -164,7 +137,7 @@ const failed = await run("word", {
     await t.answer(file);
     await notice(t, "Escaneo.docx guardado");
     const said = await t.page.textContent(".notice:has-text('Escaneo.docx')");
-    assert.match(said, /Texto leído de un escaneo, sin sus fotos ni firmas, revísalo \(página 1\)\./);
+    assert.match(said, /Texto leído de un escaneo, sin sus fotos ni firmas y quizá sin lo escrito a mano, revísalo \(página 1\)\./);
     assert.match(said, /Como imagen, porque no se le ha podido leer texto \(página 2\)\./);
     await shot(t, "scan");
     // One paragraph, as in the paper, and not one for each line.
@@ -172,6 +145,28 @@ const failed = await run("word", {
     assert(words.includes("de cuyo nombre no quiero acordarme, no ha mucho tiempo que vivía un hidalgo de los de lanza en astillero"), words);
     // The PDF is as it was.
     await t.tabsAre("Oferta + | Libro | Cerrado | *Escaneo");
+  },
+  async "one that nobody may change is read too, because it does not change"(t) {
+    const [{ data }] = await paint(t.page, [STORY]);
+    const before = closed(scans([Buffer.from(data, "base64")]), NO_CHANGES);
+    await writeFile(fixed, before);
+    await t.ask(`run ${fixed}`);
+    await t.tabsAre("Oferta + | Libro | Cerrado | Escaneo | *Firme");
+    await t.drawn();
+    // Its own text cannot be added to it.
+    await t.press("Control+k");
+    await t.type("ocr");
+    await t.page.waitForSelector(".palette :text('no permite')");
+    await t.press("Escape");
+    const file = at.file("Firme.docx");
+    await t.command("word");
+    await t.answer(file);
+    await notice(t, "Firme.docx guardado");
+    const said = await t.page.textContent(".notice:has-text('Firme.docx')");
+    assert.match(said, /Texto leído de un escaneo/);
+    assert(!said.includes("Como imagen"), said);
+    assert((await wordsOf(file)).includes("no ha mucho tiempo que vivía un hidalgo"));
+    assert.deepEqual(await readFile(fixed), before);
   },
 }, hands(await at.start([offer])));
 await at.clean();

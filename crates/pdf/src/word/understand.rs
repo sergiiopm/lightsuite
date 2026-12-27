@@ -502,7 +502,13 @@ fn words(letters: &[Letter], page: &Page, put: &mut impl FnMut(&Letter) -> u32) 
                 if open && letter.code == ' ' {
                     space_at = Some((letter.x, letter.y));
                 }
-                last.spaced = true;
+                // One that stands in another place separates other words: here the gap decides.
+                let beside = letter.x > last.x0 - 1.5 * size && letter.x < last.x1 + 1.5 * size && (letter.y - last.base).abs() < 0.5 * size;
+                if beside {
+                    last.spaced = true;
+                } else {
+                    last.guessed = true;
+                }
             }
             open = false;
             continue;
@@ -517,7 +523,7 @@ fn words(letters: &[Letter], page: &Page, put: &mut impl FnMut(&Letter) -> u32) 
             }
         }
         let (mut x0, x1, base) = (letter.x.min(letter.area[0]).max(letter.x - size), letter.area[2].max(letter.x + 0.05 * size).min(letter.x + 3.0 * size), letter.y);
-        // One drawing of two letters, as in "fi", gives both the same place.
+        // One drawing of two letters, as in "fi", gives both the same place, and each the whole box or its part of it.
         let tied = open && last_at.is_some_and(|(x, y)| (letter.x - x).abs() < 0.02 && (base - y).abs() < 0.02);
         last_at = Some((letter.x, base));
         if tied {
@@ -532,6 +538,7 @@ fn words(letters: &[Letter], page: &Page, put: &mut impl FnMut(&Letter) -> u32) 
                 continue;
             }
             x0 = last.x1;
+            last.x1 = last.x1.max(x1);
             last.glyphs.push(Glyph { code: letter.code, format: put(letter), x0, x1: last.x1 });
             continue;
         }
@@ -1182,10 +1189,10 @@ fn section(sheets: &mut [Sheet], edges: &[Vec<(EdgeKind, Vec<Line>, usize)>; 2],
     }
     let header_low = edges[0].iter().flat_map(|e| &e.1).map(|l| l.bottom()).fold(0.0, f32::max);
     let footer_top = edges[1].iter().flat_map(|e| &e.1).map(|l| l.top()).fold(height, f32::min);
-    let full = sheets.len() > 1;
     let top = if top == f32::MAX { 72.0_f32.min(height * 0.1) } else { top.max(header_low.min(height * 0.3)).clamp(0.0, height * 0.6) };
     let mut bottom = if low == f32::MIN { 72.0_f32.min(height * 0.1) } else { (height - low.min(footer_top)).max(0.0) };
-    if !full && bottom > 72.0 {
+    // On one page, or when none is full, the text ends where it ends and not at the margin.
+    if bottom > if sheets.len() > 1 { 0.2 * height } else { 72.0 } {
         bottom = bottom.min(72.0_f32.max(height - footer_top)).min(top.max(36.0));
     }
     let mut out = Section { width, height, margins: [top, width - right, bottom.min(height * 0.4), left], ..Section::default() };
@@ -1337,6 +1344,11 @@ fn images_of(things: &[Thing]) -> Vec<Option<Image>> {
 
 /// The space that was between each block and the next one.
 fn spaces(blocks: &mut [Block]) {
+    for block in blocks.iter_mut() {
+        if let Block::Columns(_, columns) = block {
+            columns.iter_mut().for_each(|c| spaces(c));
+        }
+    }
     for n in 1..blocks.len() {
         let (a, b) = blocks.split_at_mut(n);
         let (a, b) = (&mut a[n - 1], &mut b[0]);
@@ -2313,6 +2325,18 @@ mod tests {
     }
 
     #[test]
+    fn a_ligature_is_no_space_and_neither_is_one_that_stands_elsewhere() {
+        let mut one = page(&[(70.0, 100.0, 10.0, "defines it"), (70.0, 140.0, 10.0, "HTTP"), (90.0, 140.0, 10.0, ", the host")]);
+        // One drawing for both letters, each with its half of the box.
+        let at = one.letters.iter().position(|l| l.code == 'f').unwrap();
+        one.letters[at + 1].x = one.letters[at].x;
+        // The space after a link that belongs to another line.
+        let end = one.letters.iter().position(|l| l.code == 'P').unwrap() + 1;
+        one.letters.insert(end, Letter { code: ' ', x: 300.0, y: 60.0, area: [300.0, 52.0, 303.0, 62.0], ..one.letters[end - 1] });
+        assert_eq!(texts(&made(vec![one]).written.sections[0].blocks), ["defines it", "HTTP, the host"]);
+    }
+
+    #[test]
     fn what_repeats_over_every_page_is_one_header() {
         let bodies = ["One", "Another", "Something else", "The last"];
         let pages = (1..5).map(|n| page(&[(70.0, 40.0, 9.0, "Offer of works"), (70.0, 100.0, 10.0, bodies[n - 1]), (300.0, 770.0, 9.0, &n.to_string())])).collect();
@@ -2483,6 +2507,15 @@ mod tests {
         assert!(texts(blocks)[0].contains("a=b"));
         assert!(matches!(&blocks[1], Block::Paragraph(p) if matches!(p.inlines[..], [Inline::Image(_)])));
         assert_eq!(got.losses.get(&Lost::Equation), Some(&vec![0]));
+    }
+
+    #[test]
+    fn short_pages_are_still_a_page_each() {
+        let short = |text: &'static str| page(&[(70.0, 80.0, 11.0, "Notice"), (70.0, 110.0, 11.0, text)]);
+        let got = made(vec![short("One thing"), short("Another one"), short("And the last")]).written;
+        let new_pages = got.sections[0].blocks.iter().filter(|b| matches!(b, Block::Paragraph(p) if p.new_page)).count();
+        assert_eq!((got.sections.len(), new_pages), (1, 2));
+        assert!(got.sections[0].margins[2] <= 72.0);
     }
 
     #[test]

@@ -114,8 +114,9 @@ export const sign = {
 /** The text of pages that are only a picture. */
 export const scan = {
   do: "Reconocer el texto", words: "ocr, escaneo, escanear, escaneado, buscar, copiar, imagen", doing: "Reconociendo el texto",
-  offer: "Esta página es una imagen. Si reconoces su texto podrás buscarlo y copiarlo.",
-  done: "Ya se puede buscar y copiar el texto de una página.|Ya se puede buscar y copiar el texto de {count} páginas.", left: "Queda una sin reconocer.|Quedan {count} sin reconocer.",
+  offer: "Esta página es una imagen. Si reconoces su texto podrás buscarlo y copiarlo.", offerFind: "Esta página es una imagen. Si reconoces su texto podrás buscar en él.",
+  done: "Ya se puede buscar y copiar el texto de una página.|Ya se puede buscar y copiar el texto de {count} páginas.",
+  doneFind: "Ya se puede buscar en el texto de una página. El archivo no permite copiarlo.|Ya se puede buscar en el texto de {count} páginas. El archivo no permite copiarlo.", left: "Queda una sin reconocer.|Quedan {count} sin reconocer.",
   empty: "No hay texto en {these}.", failed: "No se ha podido leer {these}.|No se han podido leer {these}.",
   nothing: "Ninguna página es solo una imagen, así que no hay texto que reconocer.", notDone: "No se ha reconocido el texto. {reason}",
   missing: "El texto parece estar en {language}, que Windows no sabe leer en este equipo, y puede tener fallos. Añade ese idioma en Configuración, en Hora e idioma, deshaz esto y repítelo.",
@@ -126,7 +127,7 @@ export const word = {
   short: "Pasar a Word", words: "convertir, docx, editar, exportar, documento", doing: "Pasando a Word", saved: "{name} guardado, {size}.",
   open: "Abrir", failed: "No se ha pasado a Word. {reason}", inUse: "{name} está abierto en Word o en otro programa. Ciérralo allí e inténtalo de nuevo.", again: "Reintentar", other: "Guardar con otro nombre", ending: "El archivo tiene que terminar en .docx.",
   notOpened: "No se ha abierto {name}. {reason}", at: "página {list}|páginas {list}", more: "{count} más", line: "{what} ({pages}).",
-  unread: "Sin pasar, porque no se puede leer", recognised: "Texto leído de un escaneo, sin sus fotos ni firmas, revísalo", scan: "Como imagen, porque no se le ha podido leer texto", drawing: "Dibujos, como imagen", turned: "Texto girado, que queda recto", hidden: "Texto oculto, que no se pasa",
+  unread: "Sin pasar, porque no se puede leer", recognised: "Texto leído de un escaneo, sin sus fotos ni firmas y quizá sin lo escrito a mano, revísalo", scan: "Como imagen, porque no se le ha podido leer texto", drawing: "Dibujos, como imagen", turned: "Texto girado, que queda recto", hidden: "Texto oculto, que no se pasa",
   background: "Fondo de la página, que no se pasa", equation: "Fórmulas, como imagen", notes: "Notas, marcas y firmas, que no se pasan", cut: "Parte del contenido, que falta", lineNumbers: "Números de línea, que no se pasan", letters: "Alguna letra que falta o cambia, revísalo",
   missing: "El texto parece estar en {language}, que Windows no sabe leer en este equipo, y puede tener fallos. Añade ese idioma en Configuración, en Hora e idioma, y vuelve a pasarlo.",
 };

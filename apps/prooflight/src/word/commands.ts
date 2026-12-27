@@ -27,11 +27,12 @@ export function pagesOf(pages: readonly number[], most = 5): string {
 /** What did not go as text, a line each. */
 export const tellWord = (lost: readonly WordLoss[]): string[] => lost.map(({ what, pages }) => t("word.line", { what: t(`word.${what}`), pages: pagesOf(pages) }));
 
-function tell(paper: Paper, { path, name, bytes, lost, missing }: Word): void {
+function tell(paper: Paper, { path, name, bytes, lost, missing, unread }: Word): void {
   const failed = (error: unknown) => notify({ tone: "error", tag: "word.open", text: t("word.notOpened", { name, reason: describeError(error) }) });
   notify({
     // What was lost has to be read, so it stays until it is closed.
-    document: paper.key, tag: "word", lasting: lost.length > 0, text: [t("word.saved", { name, size: sizeOf(bytes) }), ...tellWord(lost), ...(missing ? [t("word.missing", { language: nameOf(missing) })] : [])].join("\n"),
+    document: paper.key, tag: "word", lasting: lost.length > 0,
+    text: [t("word.saved", { name, size: sizeOf(bytes) }), ...tellWord(lost), missing ? t("word.missing", { language: nameOf(missing) }) : "", unread ? t(`error.${unread}`) : ""].filter(Boolean).join("\n"),
     actions: [
       { label: t("word.open"), run: () => void backend.openWord(path).catch(failed) },
       { label: t("app.showInFolder"), run: () => void backend.showInFolder(path).catch(failed) },

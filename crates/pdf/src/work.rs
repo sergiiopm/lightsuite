@@ -153,9 +153,9 @@ impl Work<'_> {
                 }
             },
             // Only the app says this, with the words that it has recognised.
-            ["layer", layers] => {
+            [which @ ("layer" | "aside"), layers] => {
                 let layers: Vec<Layer> = serde_json::from_str(layers).map_err(|e| Error::Refused(format!("a text that is not one: {e}")))?;
-                layer::add(&bytes, password, &layers)?
+                if which == "aside" { layer::aside(&bytes, password, &layers)? } else { layer::add(&bytes, password, &layers)? }
             }
             ["protect", new] => protect::protect(&bytes, password, new)?,
             ["unprotect"] => protect::unprotect(&bytes, password.unwrap_or(""))?,

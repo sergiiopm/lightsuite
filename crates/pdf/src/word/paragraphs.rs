@@ -187,6 +187,30 @@ pub fn segments(words: Vec<Word>) -> Vec<Segment> {
             None => n += 1,
         }
     }
+    // And what it draws later between the words of a line, as the commas of some lists.
+    let mut n = 0;
+    while n < out.len() {
+        let own = &out[n];
+        let found = (n + 1..out.len()).take_while(|&m| out[m].top() < own.bottom()).find_map(|m| {
+            let other = &out[m];
+            let (least, most) = (own.size.min(other.size), own.size.max(other.size));
+            let level = overlap((own.top(), own.bottom()), (other.top(), other.bottom())) > 0.45 * least && most < 1.9 * least;
+            if !level || overlap((own.x0, own.x1), (other.x0, other.x1)) == 0.0 {
+                return None;
+            }
+            let mut words: Vec<&Word> = own.words.iter().chain(&other.words).collect();
+            words.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+            let free = words.windows(2).all(|w| w[1].x0 > w[0].x1 - 0.15 * least) && !words.iter().any(|w| w.rtl());
+            free.then(|| (m, words.into_iter().cloned().collect()))
+        });
+        match found {
+            Some((m, words)) => {
+                out[n] = Segment::of(words);
+                out.remove(m);
+            }
+            None => n += 1,
+        }
+    }
     out
 }
 
@@ -576,9 +600,12 @@ impl Maker<'_> {
         };
         let mut marks = Vec::new();
         for (n, line) in lines.iter().enumerate() {
-            let words: Vec<(&Word, bool)> = {
-                let mut list: Vec<(&Word, bool)> =
-                    line.parts.iter().enumerate().flat_map(|(i, p)| p.words.iter().enumerate().map(move |(j, w)| (w, i > 0 && j == 0))).collect();
+            // Each word, whether a tab goes before it, and the size and the place of the letters it stands with: those of its part,
+            // unless it is only the mark of a note.
+            let words: Vec<(&Word, bool, (f32, f32))> = {
+                let with = |p: &Segment| if p.words.len() == 1 && p.words[0].glyphs.len() < 4 { (line.size, line.base) } else { (p.size, p.base) };
+                let mut list: Vec<(&Word, bool, (f32, f32))> =
+                    line.parts.iter().enumerate().flat_map(|(i, p)| p.words.iter().enumerate().map(move |(j, w)| (w, i > 0 && j == 0, with(p)))).collect();
                 if n == 0 {
                     list.drain(..skip.min(list.len()));
                     if let Some(first) = list.first_mut() {
@@ -587,7 +614,7 @@ impl Maker<'_> {
                 }
                 list
             };
-            for (i, (word, tab)) in words.iter().enumerate() {
+            for (i, (word, tab, (size, base))) in words.iter().enumerate() {
                 if *tab {
                     marks.push(word.glyphs[0].format);
                     put("\t", word.glyphs[0].format);
@@ -595,11 +622,11 @@ impl Maker<'_> {
                 let next = words.get(i + 1);
                 let last_word = next.is_none() && n + 1 < lines.len();
                 // Word makes them two thirds as large, others not so much.
-                let raised = if word.size > 0.9 * line.size || lines.len() == 1 && words.len() == 1 {
+                let raised = if word.size > 0.9 * size || lines.len() == 1 && words.len() == 1 {
                     Raised::No
-                } else if word.base < line.base - 0.12 * line.size {
+                } else if word.base < base - 0.12 * size {
                     Raised::Up
-                } else if word.base > line.base + 0.05 * line.size {
+                } else if word.base > base + 0.05 * size {
                     Raised::Down
                 } else {
                     Raised::No
@@ -616,7 +643,7 @@ impl Maker<'_> {
                 for g in &glyphs {
                     let mut format = g.format;
                     if raised != Raised::No {
-                        let size = (line.size * 2.0).round() as i64;
+                        let size = (size * 2.0).round() as i64;
                         format = self.formats.with(format, |f| (f.raised, f.size) = (raised, size));
                     }
                     let code = if matches!(g.code, '\u{2}' | '\u{FFFE}') { '-' } else { g.code };
@@ -624,7 +651,7 @@ impl Maker<'_> {
                 }
                 let wide = |c: Option<&Glyph>| c.is_some_and(|g| matches!(g.code, '\u{2E80}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}' | '\u{FF00}'..='\u{FFEF}'));
                 let space = match next {
-                    Some((next, tab)) => !tab && apart(word, next),
+                    Some((next, tab, _)) => !tab && apart(word, next),
                     None => last_word && !joined && !(wide(glyphs.last()) && wide(lines[n + 1].words().next().and_then(|w| w.glyphs.first()))),
                 };
                 if space {
@@ -638,7 +665,7 @@ impl Maker<'_> {
                     let format = if same && raised == Raised::No {
                         format
                     } else {
-                        let size = (line.size * 2.0).round() as i64;
+                        let size = (size * 2.0).round() as i64;
                         self.formats.with(format, |f| (f.link, f.underline, f.strike, f.behind, f.raised, f.size) = (None, false, false, None, Raised::No, size))
                     };
                     put(" ", format);
@@ -693,13 +720,15 @@ impl Maker<'_> {
         let x1 = lines.iter().map(|l| l.x1).fold(f32::MIN, f32::max);
         let (width, tabbed) = (room.right - room.left, first.parts.len() > 1 && mark.is_none());
         let center = (room.left + room.right) / 2.0;
+        // By its end: Word could need a bit more room for it, and would cut it in two.
+        let ends_near = |x: f32, size: f32| (0.0..1.5 * size).contains(&(room.right - x));
         let align = if mark.is_some() || tabbed {
             let even = lines.len() > 2 && lines[..lines.len() - 1].iter().all(|l| near(l.x1, x1));
             if even { Align::Justify } else { Align::Left }
         } else if lines.len() == 1 {
             if (first.middle() - center).abs() < 2.5 && first.x0 > room.left + 0.8 * size && first.x1 < room.right - 0.8 * size {
                 Align::Center
-            } else if (first.x1 - room.right).abs() < 1.5 && first.x0 > room.left + (0.25 * width).max(2.0 * size) {
+            } else if (first.x1 - room.right).abs() < 1.5 && first.x0 > room.left + (0.25 * width).max(2.0 * size) || ends_near(first.x1, size) && first.x0 > room.left + 0.5 * width {
                 Align::Right
             } else {
                 Align::Left
@@ -729,6 +758,13 @@ impl Maker<'_> {
             hanging = first.x0 - body;
             let limit = if align == Align::Justify { x1 } else { self.measure(lines, 0, room) };
             right = room.right - limit;
+        } else if align == Align::Right {
+            right = room.right - x1;
+        }
+        // What stands beyond the margin, as the number of the page in what a browser prints, stays in its line.
+        let beyond = lines.len() == 1 && x1 > room.right + 2.0;
+        if beyond {
+            right = room.right - x1;
         }
         let snap = |n: f32| if n.abs() < 1.0 { 0.0 } else { n };
         let skip = usize::from(mark.is_some());
@@ -743,7 +779,7 @@ impl Maker<'_> {
             inlines,
             align,
             left: snap(left),
-            right: if right < 3.0 { 0.0 } else { right },
+            right: if right < 3.0 && !beyond { 0.0 } else { right },
             first: snap(hanging),
             lead: if lines.len() > 1 { (last.base - first.base) / (lines.len() - 1) as f32 } else { 0.0 },
             label,
@@ -766,13 +802,20 @@ impl Maker<'_> {
         let parts = &lines[0].parts;
         let mut out = Vec::new();
         let mut dots = None;
-        for part in &parts[1..] {
+        for (n, part) in parts.iter().enumerate().skip(1) {
             if is_dots(part) {
                 dots = Some(if part.words[0].glyphs[0].code == '-' { '-' } else { '.' });
                 continue;
             }
-            let at_end = (part.x1 - room.right).abs() < 2.0;
-            let (at, align) = if at_end { (room.right, Align::Right) } else { (part.x0, Align::Left) };
+            let free = room.right - part.x1;
+            let (at, align) = if free.abs() < 2.0 {
+                (room.right, Align::Right)
+            } else if lines.len() == 1 && n + 1 == parts.len() && free < 1.5 * part.size {
+                // Word could need a bit more room for it, and would cut it in two.
+                (part.x1, Align::Right)
+            } else {
+                (part.x0, Align::Left)
+            };
             dots = dots.or(part.words.first().filter(|w| is_dotted(&w.text())).map(|_| '.'));
             out.push(Tab { at: at - room.left, align, dots });
             dots = None;
@@ -906,6 +949,15 @@ mod tests {
     }
 
     #[test]
+    fn what_is_drawn_later_between_two_words_goes_there() {
+        let mut formats = Formats::default();
+        let mut words = line(&mut formats, 100.0, &[(50.0, "Ed."), (73.0, "and"), (96.0, "Ed."), (65.0, ","), (88.0, "1")]);
+        words[0].spaced = false;
+        let got = segments(words);
+        assert_eq!(got.iter().map(Segment::text).collect::<Vec<_>>(), ["Ed., and 1 Ed."]);
+    }
+
+    #[test]
     fn hebrew_drawn_from_the_left_is_read_from_the_right() {
         let mut formats = Formats::default();
         let mut words = line(&mut formats, 100.0, &[(50.0, "\u{5D3}\u{5D2}"), (70.0, "\u{5D1}\u{5D0}")]);
@@ -963,5 +1015,30 @@ mod tests {
         let got = cut(&[(100.0, &[(50.0, "name"), (120.0, "value")])], 250.0);
         assert_eq!(got[0].0, "name\tvalue");
         assert_eq!(got[0].1.tabs, [Tab { at: 70.0, align: Align::Left, dots: None }]);
+    }
+
+    #[test]
+    fn what_ends_near_the_margin_is_placed_by_its_end() {
+        let got = cut(&[(100.0, &[(50.0, "name"), (201.0, "2026-0147")]), (130.0, &[(206.0, "date 1/2")])], 250.0);
+        assert_eq!(got[0].1.tabs, [Tab { at: 196.0, align: Align::Right, dots: None }]);
+        assert_eq!((got[1].1.align, got[1].1.left, got[1].1.right), (Align::Right, 0.0, 6.0));
+        let got = cut(&[(100.0, &[(50.0, "address"), (240.0, "1/3")])], 250.0);
+        assert_eq!((got[0].1.tabs[0].at, got[0].1.tabs[0].align, got[0].1.right), (205.0, Align::Right, -5.0));
+    }
+
+    #[test]
+    fn a_smaller_part_beside_a_title_is_not_under_it() {
+        let mut formats = Formats::default();
+        let mut words = line(&mut formats, 100.0, &[(50.0, "Workshop"), (150.0, "Invoice 2026")]);
+        (words[0].size, words[0].base) = (20.0, 98.0);
+        let mut note = line(&mut formats, 200.0, &[(50.0, "text"), (75.0, "3")]);
+        (note[1].size, note[1].base) = (6.0, 196.0);
+        words.extend(note);
+        let lines = lines(segments(words));
+        let habits = Habits::default();
+        let mut maker = Maker { formats: &mut formats, habits: &habits };
+        let found = maker.paragraphs(&lines, Room { left: 50.0, right: 400.0, page: 0 });
+        let raised: Vec<(String, Raised)> = found.iter().flat_map(|p| &p.inlines).filter_map(|i| match i { Inline::Text(t, f) => Some((t.clone(), formats.get(*f).raised)), _ => None }).collect();
+        assert_eq!(raised, [("Workshop".to_owned(), Raised::No), ("Invoice 2026".to_owned(), Raised::No), ("text ".to_owned(), Raised::No), ("3".to_owned(), Raised::Up)]);
     }
 }
