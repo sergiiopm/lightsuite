@@ -12,6 +12,7 @@ What it found is in [`FINDINGS.md`](../../apps/sheetlight/docs/qa/FINDINGS.md).
 .\tools\excel-qa\qa.ps1 marks                # write down where Excel draws data bars and icons
 .\tools\excel-qa\qa.ps1 rules                # write down which cells each kind of conditional format marks
 .\tools\excel-qa\qa.ps1 made                 # conditional formats made by Sheetlight, read by Excel
+.\tools\excel-qa\qa.ps1 refused              # what Excel does not open in a conditional format
 .\tools\excel-qa\qa.ps1 lists                # what goes together around a cell, for sorting and filters
 .\tools\excel-qa\qa.ps1 lists around         # what sorting and filtering leave in a sheet with more around the list
 .\tools\excel-qa\qa.ps1 keys                 # what Ctrl+D, Ctrl+R and Alt+= write
@@ -21,7 +22,7 @@ What it found is in [`FINDINGS.md`](../../apps/sheetlight/docs/qa/FINDINGS.md).
 ```
 
 Names are prefixes (`roundtrip 12 13`), `-v` shows every difference, and `edit --shard 1/2` and
-`2/2` (also with `made`) share the work between two runs. The exit code is 1 when something fails. It needs Windows,
+`2/2` (also with `made` and `refused`) share the work between two runs. The exit code is 1 when something fails. It needs Windows,
 Python 3.12, Rust and Excel. The first run creates `.venv`. Sheetlight is run without a window, by
 `apps/sheetlight/src-tauri/examples/qa.rs`, through the same engine as the app.
 

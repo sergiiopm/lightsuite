@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from . import corpus, counts, display, edits, highlights, keys, lists, made, marks, names as spanish, roundtrip, selftest, values
+from . import corpus, counts, display, edits, highlights, keys, lists, made, marks, names as spanish, refused, roundtrip, selftest, values
 from .excelapp import sweep
 from .recipes import RECIPES
 
@@ -30,6 +30,8 @@ def main() -> int:
     commands.add_parser("display", help="write down what Excel shows with each number format, for the Rust tests")
     commands.add_parser("marks", help="write down where Excel draws data bars and icons, for the Rust tests")
     commands.add_parser("rules", help="write down what Excel does with each kind of conditional format, for the Rust tests")
+    command = commands.add_parser("refused", help="write down what Excel does not open in a conditional format, for the Rust tests")
+    command.add_argument("--shard", default="1/1", help="1/2 and 2/2 share the work, and the last one to end writes it")
     command = commands.add_parser("made", help="the conditional formats that Sheetlight makes, read by Excel")
     command.add_argument("--shard", default="1/1", help="1/2 and 2/2 share the work between two runs")
     command = commands.add_parser("lists", help="write down what Excel sorts and filters from a cell, for the Rust tests")
@@ -58,6 +60,8 @@ def main() -> int:
         return keys.main()
     if options.command == "rules":
         return highlights.run()
+    if options.command == "refused":
+        return refused.run(*map(int, options.shard.split("/")))
     if options.command == "made":
         return made.run(*map(int, options.shard.split("/")))
     if options.command == "marks":
