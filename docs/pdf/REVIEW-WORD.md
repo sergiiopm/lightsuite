@@ -19,6 +19,9 @@ Against the version of 20:08, no file got worse.
 
 ## Faults left, by weight
 
+**1 to 3 are fixed in the beta 6 that is given**, after this review: the numbers of a list are those of the PDF, words with a ligature are whole and commas stay in their place (`rfc9110`: 2,321 words cut, now 2), and a fixed number
+is no page number. Of 4, `ArabicCIDTrueType` is whole and `uscis-m618-ar` went from 85.0 to 93.6 % of its words: 576 are still lost without a word. Over the public files, words lost in silence went from 167 to 78. Nothing got worse. The rest is as it says.
+
 1. **Clause numbers change.** `50-contract-es`: an empty clause 9.1 is dropped, Word counts again, and 9.2 and 9.3 become 9.1 and 9.2. Nothing is said.
 2. **Commas out of place and words cut.** `rfc9110`: the commas of a line go to its end, and one word in 18 is cut after a ligature ("defi nition"). Seen in this file only.
 3. **A fixed page number.** `qpdf-page-labels-and-outlines`: when the numbers do not begin at 1, the header says the same number on every page.

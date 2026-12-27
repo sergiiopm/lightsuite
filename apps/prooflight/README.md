@@ -27,8 +27,11 @@ A PDF is opened and one works on it. There is no list of separate tools. Step ba
 - A scanned page goes to Word with the text that is recognised in it, without its photos, its signatures, or the lines of its tables. It has to be read over.
 - Tables without lines, text around a picture and letters with an unusual font are what most often needs a look in Word.
 - A PDF whose owner does not allow copying cannot be turned into Word.
+- Closing the tab or the window while a PDF is being turned into Word stops it without a question. No half file is left.
+- A link to a program or to a network folder goes to Word as it is. Prooflight does not open them.
 - The text of a scan is read in one language for each file, the one that fits it best of those that Windows has for reading pictures. With another one, accents may be wrong, and Prooflight says which language to add.
-- Handwriting, stamps and small or blurred print are read badly or not at all. The text can be searched and copied, and not corrected.
+- Handwriting, stamps and small or blurred print are read badly or not at all, and so are the words of a scan under typed text. The text can be searched and copied, and not corrected.
+- After recognising the text of a file that weighs little, the medium reduction may not be possible. It says so.
 - A scan with text that another program recognised is left as it is, even if that text is bad.
 - It does not turn a PDF into Excel, sign with a certificate or change the text of a PDF.
 - A signature with a certificate stops being valid when the file changes. Prooflight says so before saving.
