@@ -101,6 +101,12 @@ export async function place(exe) {
     const errors = [];
     page.on("pageerror", (error) => errors.push(String(error)));
     await page.waitForSelector("[data-grid-host] canvas", { timeout: 20_000 });
+    // WebView2 loses the keys of the first moments.
+    const heard = page.evaluate(() => new Promise((resolve) => window.addEventListener("keydown", () => resolve(true), { once: true })));
+    await until(async () => {
+      await page.keyboard.press("Shift");
+      return Promise.race([heard, pause(100)]);
+    }, "the window does not hear the keys");
     /** Kills the app, as a crash or a power cut would. `at once` does not wait for WebView2. */
     let stopped = false;
     const stop = async (atOnce) => {
