@@ -37,7 +37,7 @@ A file is saved by changing only what you edited. What an app does not understan
 | Slidelight | Microsoft PowerPoint | The slides that it draws, and the files that it saves |
 | Prooflight | qpdf, MuPDF, pdf.js and Microsoft Word | What every operation does to pages, forms, links and passwords, and 51 documents printed to PDF and turned into Word again |
 
-Installing, updating, opening and uninstalling are tried in a newly installed Windows 11. Nobody has tried yet to print on paper, a full disk, network and cloud folders, or a screen reader. The README of each app lists what it does and its known limits.
+Installing, updating, opening, uninstalling and what a printer receives are tried in a newly installed Windows 11. Nobody has tried yet a full disk, network and cloud folders, or a screen reader. The README of each app lists what it does and its known limits.
 
 ## How it is made
 
