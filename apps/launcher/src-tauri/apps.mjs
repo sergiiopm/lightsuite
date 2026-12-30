@@ -11,7 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const APPS = {
-  doclight: ["doclight-candidate-beta10", "0ecef0322992ecff25019ec58927cbed40bcf360b84b629b3e248fc960f177bd"],
+  doclight: ["doclight-candidate-1.0.0", "1f48586e87ab0551a92ce249b13573c7f3e46defc6268191f26f1b15c29efeba"],
   sheetlight: ["sheetlight-candidate-beta8", "5cb38840d5bfdbfa0f383c467d94f5d09991de0d1a0fa417a55d479c7a8931e4"],
   slidelight: ["slidelight-candidate-beta4", "fa4d09cedeefdf1a9ee707ca041699440d6510aaa327caae33fc692c18e5ca15"],
   prooflight: ["prooflight-candidate-beta7", "636ede7550f8663c9493d6917bb6bb3efc4d98f2f0e2c4d72590f5a1c40dba10"],
