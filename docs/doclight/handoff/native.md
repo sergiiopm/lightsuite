@@ -1,14 +1,18 @@
 # Native side handoff
 
-## Where beta 8 is, 26 December 2026
-- **Built from 016f9ba.** The exe, the installer, their SHA-256 and `LEEME.md` are in `doclight-candidate-beta8`, next to the other worktrees. Betas 4 to 7 stay in their folders, to test the update from them.
-- The exe begins with SHA-256 `8b8e7cf6d494a77e` and the installer with `f85ac0255e394444`, made again later with the same exe.
+## Where 1.0 is, 30 December 2026
+- **It is beta 10 with another name for who looks at it.** Nothing of what it does with a document changed after the five days of use, nor the way of compiling it.
+- **What nobody sees still has the names of the beta**, on purpose: the identifier `com.doclight.beta`, the folder of the data, the ID of the window for the taskbar and the types `DoclightBeta.*`.
+  From them hang the settings, the recent documents, the recovery copies, the jump list, the pins and what people chose in *Default apps*, which Windows lets no program choose again. Do not "clean" them.
+- **Its installer takes the place of the beta** (`windows/hooks.nsh`), and the line of the beta in the list of Windows goes the last. While it is there, the launcher runs the installer again.
+  Tried in a new Windows 11 with everything chosen, pinned and not saved, cut halfway, with the exe of the beta in use, by hand with the beta open, and over 0.2.6.
+- The exe and the installer are in `doclight-candidate-1.0.0`, next to the other worktrees.
 - **Updating a table of contents keeps its levels** (e5d00aa). `tocLevels` answers with the range of its `\o`, or the deepest of its `\t`, or all nine. A new table takes three. Other levels chosen in the dialog are written in the instruction.
-- **Every test has passed.** All 35 steps of the exe did, `shell crash` by itself. The page tests lost some processes for lack of memory with four at a time, and three files among them were never named nor repeated, so the READY of the script was not whole.
+- **Memory of the page tests.** In beta 8 they lost some processes for lack of memory with four at a time, and three files among them were never named nor repeated, so the READY of the script was not whole.
   Run again whole with two at a time, over the same build, all 63 files pass at once, 1227 tests, in three minutes and without reaching 8 GB.
-- Since then `beta.mjs` runs them after the exe, two at a time, and compares what passed with the files on the disk, so that one that is lost cannot go unseen.
-- To build it again and run every test, from `apps/doclight` (17 minutes):
-  `node src-tauri/beta.mjs ../../../lightsuite-worktrees/doclight-beta4 <new folder>`. With `--only <text>` it runs some steps again and copies nothing.
+- Since then `candidate.mjs` runs them after the exe, two at a time, and compares what passed with the files on the disk, so that one that is lost cannot go unseen.
+- To build it again and run every test, from `apps/doclight` (21 minutes):
+  `node src-tauri/candidate.mjs <worktree> <new folder> [commit]`. With `--only <text>` it runs some steps again and copies nothing.
 
 ### Después
 1. A drawing in Barlow Semi Condensed is drawn in Times, on the page and in the PDF, with no notice. `find_fonts` finds its files among those of Office, and the page never gets them.
@@ -29,18 +33,13 @@ npx tauri dev                        with hot reload
 npx tauri build --no-bundle          target/release/doclight.exe
 npx tauri build                      also the installer, in target/release/bundle/nsis
 node src-tauri/release.mjs           the same for publishing: no local paths in the exe
-node src-tauri/release.mjs --beta    "Doclight Beta", a separate app
 node src-tauri/notices.mjs           after changing a dependency: writes THIRD-PARTY-NOTICES.txt
 npx tauri build --debug --no-bundle  builds in seconds, runs slower
 ```
 
-- **The beta** is the same code with `beta.conf.json` on top: name, `com.doclight.beta`, version, `doclight-beta.exe` and
-  publisher. The installer takes from them its folder, shortcuts, uninstaller and keys, and `windows/hooks.nsh` its own, so
-  it lives beside Doclight. The publisher matters: Tauri would take "doclight" from the identifier, and share
-  `HKCU\Software\doclight`. The spelling dictionary of Windows is the only thing they share.
+- **There is one edition.** Until 1.0, `beta.conf.json` made a second app that lived beside the old 0.2.
 - `DOCLIGHT_EXE=<path>` runs every test of `tests/app` on another exe, except `native.mjs`, which needs its own page.
-  `beta.mjs` also wants `DOCLIGHT_EDITION`, with the name and the version, such as "Doclight Beta 1.0.0-beta.4".
-- **To make a beta**, raise the version in `beta.conf.json`, commit, and run `node src-tauri/beta.mjs <worktree> <folder> [commit]`. It installs,
+- **To make a version**, raise it in `tauri.conf.json`, `package.json` and `Cargo.toml`, commit, and run `node src-tauri/candidate.mjs <worktree> <folder> [commit]`. It installs,
   builds, runs every test on that exe, looks for anything private inside, and gives the two files only if all pass.
 - **Drawings** (`src/drawings.rs`): `draw_objects` draws a few objects of an open document outside its thread, and `drawing_rules` gives the
   style and the fonts that all share. Nothing here changes a document.
@@ -53,7 +52,7 @@ npx tauri build --debug --no-bundle  builds in seconds, runs slower
 - `DOCLIGHT_OFFICE_FONTS=<folder>` replaces the font cache of Office, only together with `DOCLIGHT_DATA_DIR`. An empty one tests a PC without Aptos.
 - **Set `DOCLIGHT_DATA_DIR` to a new folder to run a build next to the installed app.** It has
   its own data, WebView2 profile and single instance, and stays out of the taskbar menu. Without
-  it, a build shares the identifier `com.doclight.app` with the installed app and hands its files to it.
+  it, a release build shares the identifier with the installed app and hands its files to it. A debug one adds `.dev` to it.
 - To look inside, `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` and
   Playwright's `connectOverCDP`.
 

@@ -8,16 +8,18 @@ A light word processor for Windows. It opens and saves `.docx`, `.md` and `.txt`
 
 ## State
 
-**Beta. Work on copies of your files.** Version 1.0 is a new app that replaces the simple editor of 0.2.
+**1.0, since 31 December 2026.** It is the last beta as it was, after five days of real work with it without losing anything. It is still young, so keep a copy of the originals that matter to you.
 
 | | |
 | --- | --- |
 | Tested in the real Windows app, by automatic tests | Opening, editing and saving, tracked changes, mail merge, the clipboard, PDF export, opening the print dialog, window controls, files changed or locked by other programs, and recovery after a crash |
 | Compared with Word | The pages of 51 documents, and the files that Doclight saves. The last full comparison of those files was with 1.0.0-beta.2 |
-| Tested in a newly installed Windows 11 | Installing, updating, opening a document, the place in "Open with", and uninstalling, which leaves the documents as they were |
+| Tested in a newly installed Windows 11 | Installing, taking the place of the beta and of 0.2, updating, opening a document, the place in "Open with", and uninstalling, which leaves the documents as they were |
 | Not tested | Printing on paper, network and cloud folders, a full disk, and screen readers |
 
 Install it with [Lightsuite](../../README.md#download), which also keeps it up to date. The [releases page of the old app](https://github.com/sergiiopm/doclight/releases) still has 0.2, which loses images, headers and comments when it saves a Word file.
+
+**If you had the beta or 0.2**, 1.0 takes its place. From the beta stay your settings, the recent documents, what was not saved and the files that you open with it. If you had pinned the beta to the taskbar, the pin opens Doclight and goes on saying *Doclight Beta* until you unpin it and pin it again.
 
 ## What it does
 

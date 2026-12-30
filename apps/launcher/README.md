@@ -4,12 +4,13 @@ The launcher of the suite. It installs, updates, opens and uninstalls Doclight, 
 
 ## State
 
-**Beta.** `Lightsuite Beta` lives in its own folder and knows only the four betas. Other editions, such as Doclight 0.2 or Sheetlight 1.0, are other products: it neither shows nor touches them.
+**Beta.** `Lightsuite Beta` lives in its own folder and knows Doclight and the betas of the other three. Sheetlight 1.0, from before the suite, is another product, which it neither shows nor touches.
 
 ## How it works
 
 - **It carries the four installers inside**, in `apps/` beside its exe. A newer Lightsuite brings newer apps, and then it offers "Update" beside those that are older. It never goes back to an older one.
 - An app is installed if Windows lists it (`HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall`) and its exe and its uninstaller are there. If one of them is missing it is offered to be installed again, which puts it back. Only the `uninstall.exe` beside the exe is ever run, whatever Windows says. The version is the one that the exe says, because an installer skips an exe that is in use and lists the new version all the same. What the installer answers proves nothing either, so all of it is looked at again after it.
+- **An app can have had another name.** Doclight was *Doclight Beta* until 1.0, and its installer takes the place of the beta. Until that is done the beta is shown as the older version that it is, and while Windows still lists it beside the new one, the installer is run again. Doclight 0.2 has the name and the folder of 1.0, so it is an older version too.
 - Each installer is compared with its SHA-256 just before it runs, and nobody can change it while it runs.
 - **It never closes an open app.** The installers end the running app without asking when they run in silence, and what was not saved would be lost. If the app is open, nothing is done and the window says so. The installers look for the name of the exe, so a copy that runs without being installed counts too.
 - If the PC is turned off in the middle of an installation, that app is put again the next time that Lightsuite starts, with or without a window. Only a first installation, cut before Windows lists the app, waits for its button.

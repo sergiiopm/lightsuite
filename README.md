@@ -4,7 +4,7 @@ Light, fast, local office apps for Windows. No accounts, no cloud, no waiting.
 
 | App | For | State |
 |---|---|---|
-| <img src="packages/brand/marks/doclight.svg" width="20" alt=""> [Doclight](apps/doclight) | Documents, `.docx`, `.md` and `.txt` | Beta |
+| <img src="packages/brand/marks/doclight.svg" width="20" alt=""> [Doclight](apps/doclight) | Documents, `.docx`, `.md` and `.txt` | 1.0 |
 | <img src="packages/brand/marks/sheetlight.svg" width="20" alt=""> [Sheetlight](apps/sheetlight) | Spreadsheets, `.xlsx`, `.xlsm` and `.csv` | Beta |
 | <img src="packages/brand/marks/slidelight.svg" width="20" alt=""> [Slidelight](apps/slidelight) | Presentations, `.pptx` | Beta |
 | <img src="packages/brand/marks/prooflight.svg" width="20" alt=""> [Prooflight](apps/prooflight) | PDF files | Beta |
@@ -26,7 +26,7 @@ Each app installs and starts on its own. They share their design and the code th
 
 ## State
 
-**The four are in beta.** Work on copies of your files.
+**Doclight is at 1.0**, after five days of real work with it without losing anything. The other three and Lightsuite are in beta, so work there on copies of your files.
 
 A file is saved by changing only what you edited. What an app does not understand stays in the file, and it tells you when it cannot show something.
 
