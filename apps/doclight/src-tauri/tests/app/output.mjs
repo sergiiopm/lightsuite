@@ -10,8 +10,9 @@ import assert from "node:assert/strict";
 import { cp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { album, photographs } from "./album.mjs";
-import { open, readDocx, zip } from "./document.mjs";
-import { corpus, run, until } from "./harness.mjs";
+import { exe, open, readDocx, zip } from "./document.mjs";
+import { corpus, place, run, until } from "./harness.mjs";
+import { neverAddsHeaders } from "./print-window.mjs";
 
 const wanted = process.argv.slice(2).filter((argument) => !argument.startsWith("--"));
 const asked = (name) => !wanted.length || wanted.some((prefix) => name.startsWith(prefix));
@@ -109,6 +110,19 @@ for (const name of [
     "goes on working": () => t.isUsable(),
   }, t);
   await t.at.clean();
+}
+
+if (asked("window")) {
+  const at = await place(exe);
+  let app;
+  const visit = async () => {
+    app = await at.start();
+    await app.ask("close");
+    await until(async () => (await app.ask("window")) === "none", "it does not close");
+    await app.stop();
+  };
+  failed += await run("the print window", { "never adds the headers of the browser": () => neverAddsHeaders(at.data, visit) }, { stop: () => app?.stop() });
+  await at.clean();
 }
 
 if (asked("broken")) {

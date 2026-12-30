@@ -98,3 +98,6 @@
 .dl-print-page>*{position:absolute;text-rendering:geometricPrecision}
 .dl-print-text.ProseMirror{isolation:isolate;box-sizing:border-box;display:flow-root}
 .dl-print-page *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+/* What is selected is only marked on the screen. */
+.dl-print-page :is(.dl-resize,.column-resize-handle){display:none}
+.dl-print-page .ProseMirror-selectednode{outline:0!important}

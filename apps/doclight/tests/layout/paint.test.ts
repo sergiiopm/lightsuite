@@ -182,6 +182,59 @@ it("puts the text of a shape in its color and its place", async () => {
   expect(session().errors).toEqual([]);
 });
 
+it("prints nothing of what marks the selection", async () => {
+  /** The pages, in pixels. */
+  const paper = async () => {
+    await page().evaluate(async () => {
+      void harness.print();
+      while (document.documentElement.dataset.print !== "ready") await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+    await page().emulateMedia({ media: "print" });
+    const shot = await page().screenshot();
+    await page().emulateMedia({ media: null });
+    await page().evaluate(() => {
+      harness.endPrint();
+      delete document.documentElement.dataset.print;
+    });
+    return shot;
+  };
+  await page().evaluate(async () => {
+    const { content } = harness;
+    harness.media = { one: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'><rect width='4' height='4' fill='teal'/></svg>" };
+    await harness.open(content.doc(
+      content.p([{ type: "image", attrs: { mediaId: "one", width: 1905000, height: 952500 } }]),
+      content.p([{ type: "shape", attrs: { geometry: "rect", width: 1905000, height: 952500, fill: "2E7D32", textDoc: content.doc(content.p("Text")) as never } }]),
+      { type: "rawBlock", attrs: { xml: '<w:altChunk r:id="rId9"/>', label: "altChunk", text: "", links: null } },
+      content.table([content.row(["One", "Two"]), content.row(["Three", "Four"])], 2),
+      content.p("After"),
+    ), content.plainParts());
+  });
+  const clean = await paper();
+  const text = page().locator(".dl-stage > .ProseMirror, #mount .ProseMirror").first();
+  const cell = async (index: number) => (await text.locator("td").nth(index).boundingBox())!;
+  const marks: Record<string, () => Promise<unknown>> = {
+    ".dl-image-box > .dl-resize": () => text.locator(".dl-image-box").click(),
+    ".dl-textbox-editor": () => text.locator(".dl-textbox").click(),
+    ".ProseMirror-selectednode": () => text.locator(".dl-raw-block").click(),
+    ".selectedCell": async () => {
+      const [from, to] = [await cell(0), await cell(3)];
+      await page().mouse.move(from.x + 20, from.y + 5);
+      await page().mouse.down();
+      await page().mouse.move(to.x + 20, to.y + 5, { steps: 5 });
+      await page().mouse.up();
+    },
+    ".column-resize-handle": async () => {
+      const { x, width, y } = await cell(0);
+      await page().mouse.move(x + width, y + 5, { steps: 2 });
+    },
+  };
+  for (const [mark, select] of Object.entries(marks)) {
+    await select();
+    await text.locator(mark).first().waitFor({ state: "attached", timeout: 5000 });
+    expect((await paper()).equals(clean), mark).toBe(true);
+  }
+});
+
 describe.skipIf(!cli)("what the pages leave out", () => {
   it("is known in each file of the corpus", () => {
     const found = Object.fromEntries(corpusFiles().map((file) => {

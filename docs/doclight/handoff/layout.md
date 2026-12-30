@@ -109,7 +109,7 @@ One place needs care: `renumber` calls `layoutFrom` again.
 
 ## Not checked
 
-- A real input method, a real printer or the print dialog.
+- A real input method. What reaches the printer is in [native.md](native.md), *Printing*.
 - Tight wrapping of rotated objects.
 
 ## Next

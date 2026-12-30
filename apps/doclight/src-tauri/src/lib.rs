@@ -10,6 +10,7 @@ mod leftover;
 mod media;
 mod office_fonts;
 mod page;
+mod print_window;
 mod recent;
 mod snap;
 mod spelling;
@@ -92,6 +93,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
     let config = app.config().app.windows.first().ok_or("no window in tauri.conf.json")?;
     leftover::clear(&data);
+    print_window::without_headers(&data);
     let ready = expect_webview();
     let window = WebviewWindowBuilder::from_config(app.handle(), config)?
         .data_directory(data)

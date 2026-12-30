@@ -1,7 +1,7 @@
 # Native side handoff
 
-## Where 1.0 is, 30 December 2026
-- **It is beta 10 with another name for who looks at it.** Nothing of what it does with a document changed after the five days of use, nor the way of compiling it.
+## Where 1.0 is, 31 December 2026
+- **It is beta 10 with another name for who looks at it.** After the five days of use only what it prints changed (see *Printing* below), and nothing in the way of compiling it.
 - **What nobody sees still has the names of the beta**, on purpose: the identifier `com.doclight.beta`, the folder of the data, the ID of the window for the taskbar and the types `DoclightBeta.*`.
   From them hang the settings, the recent documents, the recovery copies, the jump list, the pins and what people chose in *Default apps*, which Windows lets no program choose again. Do not "clean" them.
 - **Its installer takes the place of the beta** (`windows/hooks.nsh`), and the line of the beta in the list of Windows goes the last. While it is there, the launcher runs the installer again.
@@ -85,7 +85,7 @@ process, the window shows after 0.4 to 0.65 s and the text of a document is pain
 first start after turning on the PC takes longer and is not measured.
 
 **Never tried**: installing, uninstalling, updating from 0.2.x and the registry keys of `windows/hooks.nsh`,
-adding a word to the dictionary, printing on paper, network drives, and the Snap Layouts menu with a real mouse
+adding a word to the dictionary, network drives, and the Snap Layouts menu with a real mouse
 (only the answer to Windows is tested).
 
 ## How it works
@@ -110,6 +110,12 @@ adding a word to the dictionary, printing on paper, network drives, and the Snap
   `@page` and adds the outline and the accessibility tags.
   The browser keeps the PDF and `IO.read` gives it 4 MB at a time, so the memory of the app does not depend on its size.
   Before, 60 photographs of 12 megapixels (145 MB of PDF) took 1.6 GB of the app. Now they take what the open document does, 187 MB.
+- **Printing** is `window.print()`, the print window of WebView2. When the paper of the printer is not that of the document, it makes the page fit, as
+  Word does, and in the room that is left it writes the date, the title and `tauri.localhost`, with the box *Headers and footers* marked by default.
+  No CSS and no setting of WebView2 takes that away. `src/print_window.rs` clears the box in what the browser remembers (`EBWebView/Default/Preferences`) each
+  time the app starts, before there is a browser, and leaves the printer and the paper that were chosen. Sheetlight has the same file.
+  Tried in a new Windows 11 with a driver that leaves in a file what a printer receives, with documents in Letter, A4 and A5 on A4.
+  The dialog of Windows, as in Slidelight, has no header either, but no preview. A page without its size would make "Save as PDF" of that window use the paper of the printer.
 - **Pictures of a PDF** (`src/layout/print-pictures.ts`): 200 pixels per inch, which is what Word 365 leaves with its default options. It brings
   down 300 and leaves 240, so the limit here is 250. A JPEG stays a JPEG, the others are PNG, and an SVG is not touched. "Export to PDF with the
   original images" skips it, and so does printing. The pictures come a few at a time, so `holdPrinted` keeps those of a document closed meanwhile.
