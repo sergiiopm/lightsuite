@@ -26,7 +26,8 @@ for (const [id, [candidate, sum]] of Object.entries(APPS)) {
   const folder = path.join(from, candidate);
   const files = (await readdir(folder)).filter((name) => name.endsWith("-setup.exe"));
   const [, product, version] = /^(.+)_(.+)_x64-setup\.exe$/.exec(files[0] ?? "") ?? [];
-  if (files.length !== 1 || product?.toLowerCase() !== `${id} beta`) throw new Error(`${candidate} has not one installer of ${id}: ${files}`);
+  // The name by which Lightsuite looks for it. See `installed.rs`.
+  if (files.length !== 1 || product?.toLowerCase() !== (id === "doclight" ? id : `${id} beta`)) throw new Error(`${candidate} has not one installer of ${id}: ${files}`);
   const bytes = await readFile(path.join(folder, files[0]));
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   if (sha256 !== sum) throw new Error(`${files[0]} is not the one that was delivered: ${sha256}`);

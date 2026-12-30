@@ -362,7 +362,7 @@ async function panic() {
 async function licenses() {
   const at = await place(exe);
   // Alone in a folder with a space, as when it is installed.
-  const alone = at.file("Doclight Beta/app.exe");
+  const alone = at.file("With a space/app.exe");
   await mkdir(path.dirname(alone));
   await cp(exe, alone);
   const { start } = at;

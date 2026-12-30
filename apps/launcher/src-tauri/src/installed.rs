@@ -11,7 +11,7 @@ use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_R
 use crate::place::Place;
 use crate::{disk, version};
 
-/// The four betas, and nothing else: other editions are other products, which are not shown or touched.
+/// The four apps, and nothing else: other editions are other products, which are not shown or touched.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Id {
@@ -24,23 +24,21 @@ pub enum Id {
 impl Id {
     pub const ALL: [Id; 4] = [Id::Doclight, Id::Sheetlight, Id::Slidelight, Id::Prooflight];
 
+    /// First the one that Lightsuite carries. After it, the one that it was before, whose place its installer takes.
+    pub fn editions(self) -> &'static [Edition] {
+        match self {
+            Id::Doclight => {
+                &[Edition { product: "Doclight", exe: "doclight.exe" }, Edition { product: "Doclight Beta", exe: "doclight-beta.exe" }]
+            }
+            Id::Sheetlight => &[Edition { product: "Sheetlight Beta", exe: "sheetlight-beta.exe" }],
+            Id::Slidelight => &[Edition { product: "Slidelight Beta", exe: "slidelight-beta.exe" }],
+            Id::Prooflight => &[Edition { product: "Prooflight Beta", exe: "prooflight-beta.exe" }],
+        }
+    }
     pub fn product(self) -> &'static str {
-        match self {
-            Id::Doclight => "Doclight Beta",
-            Id::Sheetlight => "Sheetlight Beta",
-            Id::Slidelight => "Slidelight Beta",
-            Id::Prooflight => "Prooflight Beta",
-        }
+        self.editions()[0].product
     }
-    pub fn exe(self) -> &'static str {
-        match self {
-            Id::Doclight => "doclight-beta.exe",
-            Id::Sheetlight => "sheetlight-beta.exe",
-            Id::Slidelight => "slidelight-beta.exe",
-            Id::Prooflight => "prooflight-beta.exe",
-        }
-    }
-    /// The folder of its data, inside the local one.
+    /// The folder of its data, inside the local one. It is the same for all its editions.
     pub fn data(self) -> &'static str {
         match self {
             Id::Doclight => "com.doclight.beta",
@@ -51,8 +49,16 @@ impl Id {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Edition {
+    /// The name that Windows lists, and the folder that its installer takes.
+    pub product: &'static str,
+    pub exe: &'static str,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Installed {
+    pub edition: Edition,
     pub version: String,
     pub exe: PathBuf,
     pub uninstaller: PathBuf,
@@ -78,8 +84,19 @@ fn value(key: &str, name: &str) -> Option<String> {
 }
 
 /// Whether Windows lists it, with or without its exe.
+pub fn is_listed(place: &Place, edition: Edition) -> bool {
+    value(&format!("{}\\{}", place.key, edition.product), "UninstallString").is_some()
+}
+
+/// The same, under any of its names.
 pub fn listed(place: &Place, id: Id) -> bool {
-    value(&format!("{}\\{}", place.key, id.product()), "UninstallString").is_some()
+    id.editions().iter().any(|edition| is_listed(place, *edition))
+}
+
+/// It is installed, and the one whose place it took is still there.
+pub fn is_twice(place: &Place, id: Id) -> bool {
+    let (now, before) = id.editions().split_at(1);
+    before.iter().any(|edition| is_listed(place, *edition)) && find_as(place, now[0]).is_some()
 }
 
 fn home(place: &Place, product: &str) -> Option<PathBuf> {
@@ -92,18 +109,24 @@ pub fn is_home(place: &Place, product: &str, folder: &Path) -> bool {
     home(place, product).is_some_and(|home| disk::identity(&home) == disk::identity(folder))
 }
 
-pub fn find(place: &Place, id: Id) -> Option<Installed> {
-    let folder = home(place, id.product())?;
+fn find_as(place: &Place, edition: Edition) -> Option<Installed> {
+    let folder = home(place, edition.product)?;
     // Whatever Windows says of the uninstaller, only the one beside the exe is run.
-    let (exe, uninstaller) = (folder.join(id.exe()), folder.join("uninstall.exe"));
+    let (exe, uninstaller) = (folder.join(edition.exe), folder.join("uninstall.exe"));
     // Not the version that Windows lists. See `version.rs`.
     let version = version::of(&exe).filter(|_| uninstaller.is_file())?;
-    Some(Installed { version, exe, uninstaller })
+    Some(Installed { edition, version, exe, uninstaller })
 }
 
-/// Where its exe would be: that of Windows, or else the folder that its installer takes.
-pub fn exe(place: &Place, id: Id) -> PathBuf {
-    find(place, id).map_or_else(|| place.local.join(id.product()).join(id.exe()), |found| found.exe)
+/// While the installer of a newer one has not ended, the one of before is still the one that is installed.
+pub fn find(place: &Place, id: Id) -> Option<Installed> {
+    id.editions().iter().find_map(|edition| find_as(place, *edition))
+}
+
+/// Where its exe would be under each name: that of Windows, or else the folder that its installer takes.
+pub fn exes(place: &Place, id: Id) -> impl Iterator<Item = PathBuf> + '_ {
+    let at = |edition: &Edition| place.local.join(edition.product).join(edition.exe);
+    id.editions().iter().map(move |edition| find_as(place, *edition).map_or_else(|| at(edition), |found| found.exe))
 }
 
 #[cfg(test)]
@@ -124,6 +147,11 @@ pub mod tests {
         pub fn set(&self, id: Id, values: &[(&str, &str)]) {
             self.set_of(id.product(), values);
         }
+        /// As if its uninstaller had run.
+        pub fn remove(&self, edition: Edition) {
+            unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(format!("{}\\{}", self.1.key, edition.product))) }.ok().unwrap();
+            std::fs::remove_dir_all(self.1.local.join(edition.product)).unwrap();
+        }
         pub fn set_of(&self, product: &str, values: &[(&str, &str)]) {
             let key = HSTRING::from(format!("{}\\{product}", self.1.key));
             for (name, text) in values {
@@ -136,13 +164,16 @@ pub mod tests {
         }
         /// As if its installer had run.
         pub fn install(&self, id: Id, version: &str) -> PathBuf {
-            let folder = self.1.local.join(id.product());
+            self.install_as(id.editions()[0], version)
+        }
+        pub fn install_as(&self, edition: Edition, version: &str) -> PathBuf {
+            let folder = self.1.local.join(edition.product);
             std::fs::create_dir_all(&folder).unwrap();
-            std::fs::write(folder.join(id.exe()), version::tests::stamp(version)).unwrap();
+            std::fs::write(folder.join(edition.exe), version::tests::stamp(version)).unwrap();
             std::fs::write(folder.join("uninstall.exe"), b"exe").unwrap();
             let quoted = |path: &Path| format!("\"{}\"", path.display());
-            self.set(
-                id,
+            self.set_of(
+                edition.product,
                 &[
                     ("DisplayVersion", version),
                     ("InstallLocation", &quoted(&folder)),
@@ -162,15 +193,42 @@ pub mod tests {
     fn installed_needs_the_key_and_the_exe() {
         let own = Own::new();
         assert_eq!(find(&own.1, Id::Doclight), None);
-        let folder = own.install(Id::Doclight, "1.0.0-beta.8");
+        let folder = own.install(Id::Doclight, "1.0.0");
         let found = find(&own.1, Id::Doclight).unwrap();
         assert_eq!(
             (found.version.as_str(), &found.exe, &found.uninstaller),
-            ("1.0.0-beta.8", &folder.join("doclight-beta.exe"), &folder.join("uninstall.exe"))
+            ("1.0.0", &folder.join("doclight.exe"), &folder.join("uninstall.exe"))
         );
         assert!(find(&own.1, Id::Sheetlight).is_none());
-        std::fs::remove_file(folder.join("doclight-beta.exe")).unwrap();
+        std::fs::remove_file(folder.join("doclight.exe")).unwrap();
         assert!(find(&own.1, Id::Doclight).is_none() && listed(&own.1, Id::Doclight));
+    }
+
+    #[test]
+    fn the_beta_is_the_app_until_the_one_that_takes_its_place_is_whole() {
+        let own = Own::new();
+        let [now, beta] = [0, 1].map(|index| Id::Doclight.editions()[index]);
+        let version = || find(&own.1, Id::Doclight).map(|app| app.version);
+        let twice = || is_twice(&own.1, Id::Doclight);
+        let at = |edition: Edition| own.1.local.join(edition.product).join(edition.exe);
+        own.install_as(beta, "1.0.0-beta.10");
+        assert_eq!((version().as_deref(), listed(&own.1, Id::Doclight), twice()), (Some("1.0.0-beta.10"), true, false));
+        // Its exe is written, Windows does not list it yet.
+        std::fs::create_dir(own.1.local.join(now.product)).unwrap();
+        std::fs::write(at(now), version::tests::stamp("1.0.0")).unwrap();
+        assert_eq!((version().as_deref(), twice()), (Some("1.0.0-beta.10"), false));
+        own.install_as(now, "1.0.0");
+        assert_eq!((version().as_deref(), twice()), (Some("1.0.0"), true));
+        assert_eq!(exes(&own.1, Id::Doclight).collect::<Vec<_>>(), [at(now), at(beta)]);
+        // The files are gone and its line is not.
+        std::fs::remove_dir_all(own.1.local.join(beta.product)).unwrap();
+        assert!(twice());
+        std::fs::create_dir(own.1.local.join(beta.product)).unwrap();
+        own.remove(beta);
+        assert_eq!((version().as_deref(), twice()), (Some("1.0.0"), false));
+        assert_eq!(exes(&own.1, Id::Doclight).collect::<Vec<_>>(), [at(now), at(beta)]);
+        own.remove(now);
+        assert_eq!((version(), listed(&own.1, Id::Doclight)), (None, false));
     }
 
     #[test]
@@ -189,7 +247,7 @@ pub mod tests {
         let folder = own.install(Id::Doclight, "1.0.0-beta.4");
         own.set(Id::Doclight, &[("DisplayVersion", "1.0.0-beta.8")]);
         assert_eq!(find(&own.1, Id::Doclight).unwrap().version, "1.0.0-beta.4");
-        std::fs::write(folder.join(Id::Doclight.exe()), b"not a word").unwrap();
+        std::fs::write(folder.join("doclight.exe"), b"not a word").unwrap();
         assert_eq!(find(&own.1, Id::Doclight), None);
     }
 

@@ -76,7 +76,8 @@ pub fn installing(only_in: Option<&Path>) -> Vec<Id> {
     let of = |process: &Process| {
         let name = process.name.to_lowercase();
         let product = name.strip_suffix("-setup.exe")?.split('_').next()?;
-        Id::ALL.into_iter().find(|id| id.product().to_lowercase() == product).filter(|_| counts(process))
+        let is_of = |id: &Id| id.editions().iter().any(|edition| edition.product.to_lowercase() == product);
+        Id::ALL.into_iter().find(is_of).filter(|_| counts(process))
     };
     all.iter().filter_map(of).collect()
 }

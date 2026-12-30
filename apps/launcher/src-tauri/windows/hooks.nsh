@@ -16,7 +16,7 @@
   ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
     WriteRegStr HKCU "${LIGHTSUITE_ONCE}" "${PRODUCTNAME}" '"$EXEPATH" /S /UPDATE /R /ARGS --background'
   ${EndIf}
-  Delete "$INSTDIR\apps\* Beta_*_x64-setup.exe"
+  Delete "$INSTDIR\apps\*light*_*_x64-setup.exe"
 !macroend
 
 ; How long the exe is that goes inside, seen while the installer is made.

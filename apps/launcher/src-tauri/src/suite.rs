@@ -233,7 +233,7 @@ impl Suite {
     }
 
     fn is_open(&self, id: Id) -> bool {
-        processes::is_open(&installed::exe(&self.place, id), self.place.test)
+        installed::exes(&self.place, id).any(|exe| processes::is_open(&exe, self.place.test))
     }
 
     /// Those that an installer is changing. It can be of the Lightsuite without a window, or of one that was killed.
@@ -267,9 +267,11 @@ impl Suite {
         self.place.local.join(EDITION).join(format!("{}.unfinished", id.product()))
     }
 
-    /// Not one that Windows does not list: it was being installed for the first time, or somebody uninstalled it.
+    /// Not one that Windows does not list: it was being installed for the first time, or somebody uninstalled it. While the one
+    /// whose place an app took is still there, its installer has not done all that it had to.
     fn was_cut(&self, id: Id) -> bool {
-        self.unfinished(id).exists() && installed::listed(&self.place, id) && !self.installing().contains(&id)
+        let noted = self.unfinished(id).exists() && installed::listed(&self.place, id);
+        (noted || installed::is_twice(&self.place, id)) && !self.installing().contains(&id)
     }
 
     /// Puts it in line. What can be known now is said now.
@@ -381,15 +383,16 @@ impl Suite {
         if !self.wait_for_others(id) {
             return Err(Problem::UninstallUnfinished);
         }
-        let Some(app) = installed::find(&self.place, id) else { return Ok(()) };
-        let mut uninstaller = self.start_closed(id, &app.uninstaller, &[Path::new("/S")], Problem::UninstallUnfinished)?;
-        let process = uninstaller.id();
-        let gone = || {
-            let ended = uninstaller.try_wait().map_or(true, |ended| ended.is_some());
-            // The copy still takes out its file types after the key. An installation then would lose its own.
-            ended && !installed::listed(&self.place, id) && !app.exe.exists() && !processes::has_children(process)
-        };
-        wait_for(UNINSTALL_TIME, gone).then_some(()).ok_or(Problem::UninstallUnfinished)?;
+        while let Some(app) = installed::find(&self.place, id) {
+            let mut uninstaller = self.start_closed(id, &app.uninstaller, &[Path::new("/S")], Problem::UninstallUnfinished)?;
+            let process = uninstaller.id();
+            let gone = || {
+                let ended = uninstaller.try_wait().map_or(true, |ended| ended.is_some());
+                // The copy still takes out its file types after the key. An installation then would lose its own.
+                ended && !installed::is_listed(&self.place, app.edition) && !app.exe.exists() && !processes::has_children(process)
+            };
+            wait_for(UNINSTALL_TIME, gone).then_some(()).ok_or(Problem::UninstallUnfinished)?;
+        }
         let _ = std::fs::remove_file(self.unfinished(id));
         Ok(())
     }
@@ -547,7 +550,7 @@ mod tests {
     fn an_app_and_its_installer_never_start_at_once() {
         const PING: &str = "C:\\Windows\\System32\\ping.exe";
         let own = Own::new();
-        let exe = own.install(Id::Doclight, "1.0.0").join(Id::Doclight.exe());
+        let exe = own.install(Id::Doclight, "1.0.0").join("doclight.exe");
         // An app that lasts and says that it is an old one.
         std::fs::write(&exe, [std::fs::read(PING).unwrap(), crate::version::tests::stamp("1.0.0")].concat()).unwrap();
         let apps = own.1.local.join("apps");
@@ -598,12 +601,12 @@ mod tests {
         assert_eq!((row(Id::Doclight).work, row(Id::Prooflight).work), (None, None));
         let apps = own.1.local.join("apps");
         std::fs::create_dir(&apps).unwrap();
-        let mut others = ["Doclight Beta_1.0.1_x64-setup.exe", "prooflight beta_1.0.1_x64-setup.exe"].map(|name| {
+        let mut others = ["Doclight_1.0.1_x64-setup.exe", "prooflight beta_1.0.1_x64-setup.exe"].map(|name| {
             std::fs::copy("C:\\Windows\\System32\\ping.exe", apps.join(name)).unwrap();
             Command::new(apps.join(name)).args(["-n", "30", "127.0.0.1"]).stdout(Stdio::null()).spawn().unwrap()
         });
         // Its exe is not there while it is changed.
-        std::fs::remove_file(own.1.local.join("Doclight Beta/doclight-beta.exe")).unwrap();
+        std::fs::remove_file(own.1.local.join("Doclight/doclight.exe")).unwrap();
         suite.look();
         assert_eq!((row(Id::Doclight).work, row(Id::Doclight).installed.as_deref()), (Some(Work::Updating), Some("1.0.0")));
         assert_eq!((row(Id::Prooflight).work, row(Id::Sheetlight).work), (Some(Work::Installing), None));

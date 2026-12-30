@@ -1,4 +1,4 @@
-/** Name and version of this build, as its configuration says: "Doclight", or "Doclight Beta" for the one that lives beside it. */
+/** Name and version of this build, as its configuration says: "Doclight", or another name for one that is only to be tried. */
 import { backend, type Product } from "@/app/backend";
 import { createStore } from "@/app/store";
 

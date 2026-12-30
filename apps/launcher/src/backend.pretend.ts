@@ -2,7 +2,7 @@
 import type { Backend } from "./backend";
 import { IDS, type AppState, type Id, type Suite } from "./model";
 
-const OFFERED: Record<Id, string> = { doclight: "1.0.0-beta.9", sheetlight: "1.1.0-beta.7", slidelight: "1.0.0-beta.3", prooflight: "1.0.0-beta.5" };
+const OFFERED: Record<Id, string> = { doclight: "1.0.0", sheetlight: "1.1.0-beta.8", slidelight: "1.0.0-beta.4", prooflight: "1.0.0-beta.7" };
 const minutes = (n: number) => Date.now() - n * 60_000;
 const recent: Suite["recent"] = [
   { app: "doclight", name: "Propuesta de colaboración con el Ayuntamiento de Torrelodones, versión 3.docx", folder: "C:\\Users\\ana\\Documents\\Clientes\\Ayuntamiento", openedAt: minutes(4) },
@@ -19,7 +19,7 @@ const given = new URLSearchParams(location.search);
 const state = given.get("state") ?? "two";
 const start: Record<string, Partial<Record<Id, Partial<AppState>>>> = {
   none: {},
-  two: { doclight: { installed: "1.0.0-beta.6", update: true }, sheetlight: { installed: OFFERED.sheetlight } },
+  two: { doclight: { installed: "1.0.0-beta.10", update: true }, sheetlight: { installed: OFFERED.sheetlight } },
   installing: { doclight: { installed: OFFERED.doclight }, sheetlight: { work: "installing" }, slidelight: { work: "waiting" } },
 };
 let suite: Suite = {

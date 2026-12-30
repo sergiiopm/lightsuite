@@ -124,6 +124,10 @@ fn own_instance(data: &Path) -> String {
 
 pub fn run() {
     let mut context = tauri::generate_context!();
+    if cfg!(debug_assertions) {
+        // One that is being written never touches the documents of the installed one, nor hands its files to it.
+        context.config_mut().identifier.push_str(".dev");
+    }
     if let Some(folder) = std::env::var_os(DATA_FOLDER) {
         context.config_mut().identifier.push_str(&own_instance(Path::new(&folder)));
     }

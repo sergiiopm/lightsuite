@@ -3,11 +3,11 @@
 //! - `<product>_<version>_x64-setup.exe /S`: copies itself as the app and as `uninstall.exe` in the folder of the test, and
 //!   writes in the key of the test. With `/R` it starts the app, with what goes after `/ARGS`.
 //! - `uninstall.exe /S`: goes on in a copy of itself and ends at once, as the real one.
-//! - `<app>-beta.exe [document]`: an app, which stays open for as long as it is told.
+//! - `<app>.exe [document]`: an app, which stays open for as long as it is told.
 //!
 //! It does nothing without the folder and the key of a test. `pretend.txt` in the folder of the test says how it goes, a
-//! line for each: `slow <ms>`, `half` (the installer ends without a key), `stays <ms>` and `crash` for the app. What was run is
-//! written in `ran.txt`.
+//! line for each: `slow <ms>`, `half` (the installer ends without a key), `keeps` (the one of Doclight leaves its beta there),
+//! `stays <ms>` and `crash` for the app. What was run is written in `ran.txt`.
 #![windows_subsystem = "windows"]
 
 use std::io::Write;
@@ -84,6 +84,11 @@ fn main() {
                         text.len() as u32 * 2,
                     )
                 };
+            }
+            // The real one takes the place of the beta, whose line in the list is the last to go.
+            if product == "Doclight" && order("keeps").is_none() {
+                let _ = std::fs::remove_dir_all(folder.join("Doclight Beta"));
+                let _ = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(format!("{key}\\Doclight Beta"))) };
             }
         }
         note(&format!("end {product}"));

@@ -1,10 +1,10 @@
 [package]
 name = "doclight"
-version = "0.2.6"
+version = "1.0.0"
 description = "A lightweight, minimal local document editor"
 authors = ["sergiiopm"]
 license = "MIT"
-repository = "https://github.com/sergiiopm/doclight"
+repository = "https://github.com/sergiiopm/lightsuite"
 edition = "2021"
 
 [lib]
@@ -55,8 +55,8 @@ windows = { version = "0.61", features = [
 ] }
 
 [profile.release]
-# For tests and betas: 90 s after a change on the slow cores. In one piece it takes over 5 minutes, on one core, and
-# gives 2 MB less, so only `release.mjs` without `--beta` asks for that.
+# 90 s after a change on the slow cores. In one piece it takes over 5 minutes, on one core, and gives 2 MB less. What is
+# published is built as the betas that were used every day before 1.0.
 codegen-units = 16
 lto = "thin"
 # Unwinding adds 5.5 MB at level 3 and half of that at "s", and opening and saving 300 pages takes the same.

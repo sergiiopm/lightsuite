@@ -1,11 +1,11 @@
 /**
- * Builds the beta from a commit, runs every test on that very exe, and leaves both files in a folder if all is well:
+ * Builds Doclight from a commit, runs every test on that very exe, and leaves both files in a folder if all is well:
  *
- *   node src-tauri/beta.mjs <worktree> <folder for the result> [commit]     from apps/doclight
+ *   node src-tauri/candidate.mjs <worktree> <folder for the result> [commit]     from apps/doclight
  *
  * The worktree is made if it is not there, and brought to the commit if it is, which saves compiling it all again.
- * Whatever is changed in the main checkout stays out. The version is that of `beta.conf.json` in the commit.
- * Logs and `summary.txt` go to `src-tauri/target/beta` of the worktree. `--only <text>` runs just the steps with that in the
+ * Whatever is changed in the main checkout stays out. The version is that of `tauri.conf.json` in the commit.
+ * Logs and `summary.txt` go to `src-tauri/target/candidate` of the worktree. `--only <text>` runs just the steps with that in the
  * name, over what is already built, and leaves no result.
  */
 import { spawn } from "node:child_process";
@@ -20,13 +20,13 @@ const args = process.argv.slice(2);
 const at = args.indexOf("--only");
 const only = at < 0 ? undefined : args.splice(at, 2)[1];
 const [tree, result, commit = "HEAD"] = args;
-if (!tree || !result) throw new Error("node src-tauri/beta.mjs <worktree> <folder for the result> [commit]");
+if (!tree || !result) throw new Error("node src-tauri/candidate.mjs <worktree> <folder for the result> [commit]");
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const root = path.resolve(tree);
 const folder = path.resolve(result);
 const app = path.join(root, "apps/doclight");
 const tauri = path.join(app, "src-tauri");
-const logs = path.join(tauri, "target/beta");
+const logs = path.join(tauri, "target/candidate");
 const crates = path.join(tauri, "target/crates");
 const release = path.join(tauri, "target/release");
 const panics = path.join(tauri, "target/panic/doclight.exe");
@@ -117,10 +117,10 @@ if (existsSync(tree)) {
 } else await git("worktree", "add", "--quiet", "--detach", root, hash);
 await mkdir(logs, { recursive: true });
 
-const { version, productName } = JSON.parse(await readFile(path.join(tauri, "beta.conf.json"), "utf8"));
-const exe = path.join(release, "doclight-beta.exe");
+const { version, productName } = JSON.parse(await readFile(path.join(tauri, "tauri.conf.json"), "utf8"));
+const exe = path.join(release, "doclight.exe");
 const setup = path.join(release, `bundle/nsis/${productName}_${version}_x64-setup.exe`);
-const here = { DOCLIGHT_EXE: exe, DOCLIGHT_EDITION: `${productName} ${version}` };
+const here = { DOCLIGHT_EXE: exe };
 if (!only && existsSync(path.join(folder, path.basename(setup)))) throw new Error(`${folder} already has ${version}`);
 say(`${productName} ${version} from ${hash.slice(0, 7)}, ${Math.round(freemem() / 2 ** 30)} GB of memory free\n`);
 
@@ -132,11 +132,11 @@ if (!only) {
 
 // The exe on one side, and on the other all that is compiled to test. Never more than two compilers.
 const page = JSON.stringify({ build: { beforeBuildCommand: "" } });
-const built = step("build of the beta", async () => {
+const built = step("build of the app", async () => {
   // An old one would pass for the new one.
   await rm(exe, { force: true });
   await rm(path.dirname(setup), { recursive: true, force: true });
-  await node("build of the beta", ["src-tauri/release.mjs", "--beta", "--config", page]);
+  await node("build of the app", ["src-tauri/release.mjs", "--config", page]);
 });
 const tools = (async () => {
   await step("build of docx2json", () => cargo("build of docx2json", ["build", "--release", "--bin", "docx2json"], { cwd: path.join(root, "crates/docx"), env: { CARGO_TARGET_DIR: crates } }));
@@ -177,7 +177,7 @@ let slowPages = [];
 
 const app_tests = [
   ...["files", "window", "clipboard", "restart", "crash", "twins", "licenses"].map((group) => ["shell", group]),
-  ...["beta", "cards", "clicks", "contract", "drawings", "fonts", "marks", "merge", "messages", "objects", "pickers", "proposal", "selected"].map((name) => [name]),
+  ...["cards", "clicks", "contract", "drawings", "fonts", "marks", "merge", "messages", "objects", "pickers", "proposal", "sections", "selected"].map((name) => [name]),
   ...["18-", "52-", "35-", "36-", "37-", "38-", "51-", "old-", "broken"].map((group) => ["output", group]),
 ];
 async function real() {
@@ -251,11 +251,11 @@ async function clean() {
   return `${given.length} files, against ${samples.length} fonts of Office`;
 }
 
-/** The installer keeps the names of the beta, so that it updates the one before and stays away from Doclight. */
+/** The names by which it is updated, and by which it finds what the one before kept. See `windows/hooks.nsh`. */
 async function installer() {
   if (!(await built)) throw new Error("there is no installer");
   const script = await readFile(path.join(release, "nsis/x64/installer.nsi"), "utf8");
-  const wanted = { VERSION: version, BUNDLEID: "com.doclight.beta", PRODUCTNAME: productName, MANUFACTURER: productName, MAINBINARYNAME: "doclight-beta", INSTALLMODE: "currentUser" };
+  const wanted = { VERSION: version, BUNDLEID: "com.doclight.beta", PRODUCTNAME: "Doclight", MANUFACTURER: "Doclight", MAINBINARYNAME: "doclight", INSTALLMODE: "currentUser" };
   for (const [name, value] of Object.entries(wanted)) {
     const seen = new RegExp(`!define ${name} "(.*)"`).exec(script)?.[1];
     if (seen !== value) throw new Error(`Error: ${name} is ${seen}, not ${value}`);

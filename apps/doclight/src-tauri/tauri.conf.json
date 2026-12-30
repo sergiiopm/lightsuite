@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Doclight",
-  "version": "0.2.6",
-  "identifier": "com.doclight.app",
+  "version": "1.0.0",
+  "identifier": "com.doclight.beta",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -47,6 +47,7 @@
   "bundle": {
     "active": true,
     "targets": "nsis",
+    "publisher": "Doclight",
     "resources": {
       "THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt"
     },

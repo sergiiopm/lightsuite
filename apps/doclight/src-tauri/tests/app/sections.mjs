@@ -1,16 +1,14 @@
 /**
  * Rows, sections, notices and the name of the build, in the real app:
  *
- *   node src-tauri/tests/app/beta.mjs   from apps/doclight, with the builds of shell.mjs
- *
- * With `DOCLIGHT_EDITION="Doclight Beta 1.0.0-beta.3"` it wants that name and that version on the window.
+ *   node src-tauri/tests/app/sections.mjs   from apps/doclight, with the builds of shell.mjs
  */
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { copyFile, writeFile } from "node:fs/promises";
+import { copyFile, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { check, open, readDocx, textOf, zip } from "./document.mjs";
-import { corpus, until } from "./harness.mjs";
+import { corpus, tauri, until } from "./harness.mjs";
 
 const t = await open();
 const { page } = t;
@@ -44,7 +42,7 @@ async function copyAll() {
 const paste = () => clipboard("paste");
 const notice = () => page.locator(".notice").allTextContents().then((all) => all.join(" "));
 
-await check("beta", {
+await check("sections", {
   async "a new row or column gets what is typed next"() {
     await t.command("Insertar tabla");
     for (const text of ["a", "b", "c", "d", "e", "f"]) {
@@ -205,10 +203,10 @@ await check("beta", {
     assert.match(await t.text.textContent(), /sigo/);
   },
   async "the window says which build it is"() {
-    const [, name, version] = /^(Doclight(?: \D+)?) (\S+)$/.exec(process.env.DOCLIGHT_EDITION ?? "Doclight 0.2.6");
+    const { productName: name, version } = JSON.parse(await readFile(path.join(tauri, "tauri.conf.json"), "utf8"));
     const windows = await t.ask("windows");
-    assert(windows.includes(` - ${name}`), windows);
-    assert.deepEqual(await page.locator(".edition").allTextContents(), name === "Doclight" ? [] : [name.replace("Doclight ", "")]);
+    assert(windows.includes(` - ${name}|`) || windows.endsWith(` - ${name}`), windows);
+    assert.equal(await page.locator(".edition").count(), 0);
     await t.press("Control+,");
     await page.locator(".fx-about span").waitFor();
     assert.equal(await page.locator(".fx-about span").textContent(), `${name} ${version}`);

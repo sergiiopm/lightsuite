@@ -3,7 +3,6 @@
  * Rust writes them in the messages of a panic, for its own library and for each dependency.
  *
  *   node src-tauri/release.mjs [arguments of tauri build]      from apps/doclight
- *   node src-tauri/release.mjs --beta [the same]               "Doclight Beta", which lives beside Doclight
  */
 import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
@@ -28,27 +27,21 @@ const flags = [process.env.RUSTFLAGS, ...folders.map(([folder, name]) => `--rema
 const env = { ...process.env, RUSTFLAGS: "", CARGO_ENCODED_RUSTFLAGS: flags.join("\x1f") };
 delete env.RUSTFLAGS;
 
-const beta = process.argv.includes("--beta");
-// What is published is optimised in one piece: smaller, and several times slower to build.
-if (!beta) Object.assign(env, { CARGO_PROFILE_RELEASE_LTO: "fat", CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1" });
-const name = beta ? "doclight-beta.exe" : "doclight.exe";
-const given = process.argv.slice(2).filter((argument) => argument !== "--beta");
-if (beta) given.unshift("--config", path.join(tauri, "beta.conf.json"));
 const cli = path.resolve(tauri, "../node_modules/@tauri-apps/cli/tauri.js");
 try {
-  execFileSync(process.execPath, [cli, "build", ...given], { cwd: path.dirname(tauri), stdio: "inherit", env });
+  execFileSync(process.execPath, [cli, "build", ...process.argv.slice(2)], { cwd: path.dirname(tauri), stdio: "inherit", env });
 } catch {
   // Tauri has already said why.
   process.exit(1);
 }
 
-const exe = await readFile(path.join(tauri, "target/release", name));
+const exe = await readFile(path.join(tauri, "target/release/doclight.exe"));
 // The name alone could also be that of the author.
 const found = [homedir(), `\\Users\\${userInfo().username}\\`, path.resolve(tauri, "../../..")].flatMap((text) =>
   [text, text.replaceAll("\\", "/")].filter((form) => exe.includes(form, 0, "latin1") || exe.includes(form, 0, "utf16le")),
 );
 if (found.length) {
-  console.error(`${name} still names this PC ${found.length} times`);
+  console.error(`doclight.exe still names this PC ${found.length} times`);
   process.exit(1);
 }
-console.log(`${name}, ${exe.length} bytes, without local paths`);
+console.log(`doclight.exe, ${exe.length} bytes, without local paths`);

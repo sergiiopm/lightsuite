@@ -11,10 +11,9 @@ import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { alive, app, OFFERED, test, until, VERSION } from "./harness.mjs";
+import { alive, app, OFFERED, productOf, test, until, VERSION } from "./harness.mjs";
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const gone = (at, app) => !at.version(app) && !existsSync(at.file(`${app} Beta`));
 /** `hidden` says whether the window is shown and whether it is maximized, last. */
 const seen = async (t) => (await t.ask("window")).split(" ").at(-2) === "true";
 /** What the native side answers, whatever the window lets do. */
@@ -27,7 +26,7 @@ const uninstall = async (t, app) => {
 
 /** Only the false app of this test, by its path. */
 const endApp = (at) => execFileSync("powershell", ["-NoProfile", "-Command",
-  `Get-Process doclight-beta -ErrorAction SilentlyContinue | Where-Object Path -eq '${at.file("Doclight Beta/doclight-beta.exe")}' | Stop-Process -Force`], { windowsHide: true });
+  `Get-Process doclight, doclight-beta -ErrorAction SilentlyContinue | Where-Object Path -like '${at.data}\\*' | Stop-Process -Force`], { windowsHide: true });
 
 /** Somebody who opens an app and wants to update it at once. Whichever comes first, the other does not happen. */
 const quickly = (ms) => [async (at) => {
@@ -56,21 +55,72 @@ const tests = {
   "opened and updated 300 ms later": quickly(300),
 
   "an exe that the installer could not replace is not updated": [async (at) => {
-    await at.install("Doclight", "1.0.0-beta.9");
-    const holder = spawn("powershell", ["-NoProfile", "-Command", `$f = [IO.File]::Open('${at.file("Doclight Beta/doclight-beta.exe")}', 'Open', 'Read', 'Read'); 'held'; [void][Console]::In.ReadLine(); $f.Close()`], { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
+    await at.install("Sheetlight", "1.1.0-beta.5");
+    const holder = spawn("powershell", ["-NoProfile", "-Command", `$f = [IO.File]::Open('${at.file("Sheetlight Beta/sheetlight-beta.exe")}', 'Open', 'Read', 'Read'); 'held'; [void][Console]::In.ReadLine(); $f.Close()`], { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
     await once(holder.stdout, "data");
     const t = await at.start();
-    await t.press("Actualizar Doclight");
-    await t.alert(/instalación de Doclight no ha terminado/);
+    await t.press("Actualizar Sheetlight");
+    await t.alert(/instalación de Sheetlight no ha terminado/);
     // Windows believes that it is the new one.
-    assert.equal(at.version("Doclight"), OFFERED.Doclight);
-    await t.has("Actualizar Doclight");
-    assert.equal(await t.page.locator(".app-version").first().innerText(), "1.0.0-beta.9");
+    assert.equal(at.version("Sheetlight"), OFFERED.Sheetlight);
+    await t.has("Actualizar Sheetlight");
+    const version = () => t.page.locator(".app-version").nth(1).innerText();
+    assert.equal(await version(), "1.1.0-beta.5");
     holder.stdin.end("\n");
     await once(holder, "exit");
+    await t.press("Actualizar Sheetlight");
+    await until(async () => (await version()) === OFFERED.Sheetlight, "it did not update");
+    assert.equal(await t.button("Actualizar Sheetlight").count(), 0);
+    await t.stop();
+  }],
+
+  "Doclight takes the place of its beta, and its documents stay": [async (at) => {
+    await at.install("Doclight", "1.0.0-beta.10");
+    await at.documents("Doclight", [["C:\\d\\a.docx", 3]]);
+    const t = await at.start();
+    await t.has("Abrir Doclight");
     await t.press("Actualizar Doclight");
-    await until(async () => (await t.page.locator(".app-version").first().innerText()) === OFFERED.Doclight, "it did not update");
-    assert.equal(await t.button("Actualizar Doclight").count(), 0);
+    await until(async () => (await t.page.locator(".app-version").first().innerText()) === "1.0.0", "it did not update");
+    assert.deepEqual(at.listed("Doclight"), [["Doclight", "1.0.0"]]);
+    assert.deepEqual([await t.documents(), await t.button("Actualizar Doclight").count()], [["a.docx"], 0]);
+    await t.press("Abrir Doclight");
+    await until(async () => (await at.ran()).length === 3, "it did not open");
+    assert.deepEqual(await at.ran(), ["begin Doclight 1.0.0 /S /UPDATE", "end Doclight", "open doclight.exe "]);
+    await t.stop();
+  }],
+
+  "a beta of Doclight that could not be taken out goes the next time": [async (at) => {
+    await at.install("Doclight", "1.0.0-beta.10");
+    const both = [["Doclight", "1.0.0"], ["Doclight Beta", "1.0.0-beta.10"]];
+    const put = ["begin Doclight 1.0.0 /S /UPDATE", "end Doclight"];
+    // What is there, and what has run, after each time that Windows starts it.
+    const later = async () => {
+      assert.deepEqual(await at.background(), { ended: true, seen: [] });
+      return [at.listed("Doclight"), await at.ran()];
+    };
+    await at.orders("keeps");
+    assert.deepEqual(await later(), [both, put]);
+    // Not while it is open.
+    await at.orders("stays 60000");
+    at.openApp("Doclight");
+    await until(async () => (await at.ran()).length === 3, "Doclight did not open");
+    assert.deepEqual(await later(), [both, [...put, "open doclight.exe "]]);
+    endApp(at);
+    await wait(300);
+    assert.deepEqual(await later(), [both.slice(0, 1), [...put, "open doclight.exe ", ...put]]);
+    // And then never more.
+    assert.equal((await later())[1].length, 5);
+  }],
+
+  "with its beta still there, both are uninstalled": [async (at) => {
+    await at.install("Doclight");
+    await at.install("Doclight", "1.0.0-beta.10");
+    await at.orders("keeps");
+    const t = await at.start();
+    await uninstall(t, "Doclight");
+    await t.has("Instalar Doclight");
+    assert(at.gone("Doclight"));
+    assert.deepEqual((await at.ran()).slice(-2), ["uninstalled Doclight", "uninstalled Doclight Beta"]);
     await t.stop();
   }],
 
@@ -125,7 +175,7 @@ const tests = {
     await t.press("Actualizar Doclight");
     await until(async () => at.version("Doclight") === OFFERED.Doclight, "it did not update");
     await until(async () => (await t.button("Actualizar Doclight").count()) === 0, "it still offers the update");
-    assert.match((await at.ran()).find((line) => line.startsWith("begin")), /^begin Doclight Beta 1\.0\.0-beta\.10 \/S \/UPDATE$/);
+    assert.equal((await at.ran()).find((line) => line.startsWith("begin")), "begin Doclight 1.0.0 /S /UPDATE");
     await t.stop();
   }],
 
@@ -177,24 +227,24 @@ const tests = {
     assert.equal((await at.ran()).length, 1, "it was too late to see it");
     await at.orders("");
     assert.deepEqual(await other, { ended: true, seen: [] });
-    await until(() => gone(at, "Prooflight"), "it is still there", 20);
+    await until(() => at.gone("Prooflight"), "it is still there", 20);
     await t.has("Instalar Prooflight");
-    assert.deepEqual([gone(at, "Sheetlight"), at.version("Doclight")], [true, OFFERED.Doclight]);
+    assert.deepEqual([at.gone("Sheetlight"), at.version("Doclight")], [true, OFFERED.Doclight]);
     const ran = await at.ran();
     assert(!ran.some((line) => line.includes("Sheetlight")) && ran.at(-1) === "uninstalled Prooflight Beta", ran.join(" / "));
     await t.stop();
   }],
 
   "an app whose installer was cut is put again": [async (at) => {
-    const note = (app) => at.file(`com.lightsuite.beta/${app} Beta.unfinished`);
+    const note = (app) => at.file(`com.lightsuite.beta/${productOf(app)}.unfinished`);
     const cut = async (app) => { await mkdir(path.dirname(note(app)), { recursive: true }); await writeFile(note(app), ""); };
     const names = ["Doclight", "Sheetlight", "Slidelight", "Prooflight"];
     // In the middle of its exe, after it, the first time that it was put, and not at all.
     for (const app of ["Doclight", "Sheetlight", "Prooflight"]) await at.install(app);
-    await writeFile(at.file("Doclight Beta/doclight-beta.exe"), "MZ");
+    await writeFile(at.file("Doclight/doclight.exe"), "MZ");
     for (const app of names.slice(0, 3)) await cut(app);
     assert.deepEqual(await at.background(), { ended: true, seen: [] });
-    const again = (app) => [`begin ${app} Beta ${OFFERED[app]} /S /UPDATE`, `end ${app} Beta`];
+    const again = (app) => [`begin ${productOf(app)} ${OFFERED[app]} /S /UPDATE`, `end ${productOf(app)}`];
     assert.deepEqual(await at.ran(), [...again("Doclight"), ...again("Sheetlight")]);
     assert.deepEqual(names.map((app) => existsSync(note(app))), [false, false, true, false]);
     assert.equal(at.version("Doclight"), OFFERED.Doclight);
@@ -275,7 +325,7 @@ const tests = {
     await uninstall(t, "Prooflight");
     await t.has("Desinstalando Prooflight");
     await t.has("Instalar Prooflight");
-    assert(gone(at, "Prooflight"));
+    assert(at.gone("Prooflight"));
     // Not before the copy of the uninstaller ended, or it would spoil an installation that came next.
     assert.deepEqual(await at.ran(), ["uninstalled Prooflight Beta"]);
     assert(existsSync(at.file("com.prooflight.beta/recent.json")));
@@ -333,7 +383,7 @@ const tests = {
     await until(async () => (await at.ran()).some((line) => line.startsWith("open")), "it did not open");
     await again.ask("close");
     await until(() => !alive(again.pid), "the launcher did not end", 5);
-    await assert.rejects(unlink(at.file("Doclight Beta/doclight-beta.exe")), "the app ended with the launcher");
+    await assert.rejects(unlink(at.file("Doclight/doclight.exe")), "the app ended with the launcher");
     await again.stop();
     await wait(8000);
   }],

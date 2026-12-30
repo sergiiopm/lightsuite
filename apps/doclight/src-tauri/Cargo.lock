@@ -807,7 +807,7 @@ dependencies = [
 
 [[package]]
 name = "doclight"
-version = "0.2.6"
+version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "docx",

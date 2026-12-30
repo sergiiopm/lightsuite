@@ -36,7 +36,7 @@ export const { version: VERSION } = JSON.parse(await readFile(path.join(tauri, "
 const examples = path.join(tauri, "target/debug/examples");
 const reg = (...given) => { try { return execFileSync("reg", given, { stdio: ["ignore", "pipe", "ignore"], encoding: "utf8", windowsHide: true }); } catch { return ""; } };
 
-export const OFFERED = { Doclight: "1.0.0-beta.10", Sheetlight: "1.1.0-beta.6", Slidelight: "1.0.0-beta.2", Prooflight: "1.0.0-beta.4" };
+export const OFFERED = { Doclight: "1.0.0", Sheetlight: "1.1.0-beta.6", Slidelight: "1.0.0-beta.2", Prooflight: "1.0.0-beta.4" };
 /** What an exe has inside to say its version, after the bytes of another. See `version.rs`. */
 function stamped(bytes, version) {
   const wide = (text) => Buffer.from(`${text}\0`, "utf16le");
@@ -48,7 +48,10 @@ function stamped(bytes, version) {
   block.writeUInt16LE(block.length, 0);
   return Buffer.concat([four(bytes), block]);
 }
-const setupOf = (name) => `${name} Beta_${OFFERED[name]}_x64-setup.exe`;
+/** The name that Windows lists. Doclight was a beta until 1.0, and its older versions here are of the beta. */
+export const productOf = (app, version = OFFERED[app]) => (app === "Doclight" && !version.includes("beta") ? app : `${app} Beta`);
+const exeOf = (product) => `${product.toLowerCase().replace(" ", "-")}.exe`;
+const setupOf = (name) => `${productOf(name)}_${OFFERED[name]}_x64-setup.exe`;
 
 /** A place for one run. `own: false` leaves the installers that the exe carries. */
 export async function place({ own = true } = {}) {
@@ -90,15 +93,19 @@ export async function place({ own = true } = {}) {
     /** How the false programs behave. See `examples/pretend.rs`. */
     orders: (text) => writeFile(file("pretend.txt"), text),
     ran: async () => (await readFile(file("ran.txt"), "utf8").catch(() => "")).split("\n").filter(Boolean),
-    version: (app) => /DisplayVersion\s+REG_SZ\s+(\S+)/.exec(reg("query", `${key}\\${app} Beta`, "/v", "DisplayVersion"))?.[1],
+    /** What Windows lists of an app: `[name, version]` of each of its editions. */
+    listed: (app) => [app, `${app} Beta`].map((product) => [product, /DisplayVersion\s+REG_SZ\s+(\S+)/.exec(reg("query", `${key}\\${product}`, "/v", "DisplayVersion"))?.[1]]).filter(([, version]) => version),
+    version: (app) => place.listed(app)[0]?.[1],
+    gone: (app) => !place.listed(app).length && ![app, `${app} Beta`].some((product) => existsSync(file(product))),
     /** As if it was installed before. */
     async install(app, version = OFFERED[app]) {
-      const home = file(`${app} Beta`);
+      const product = productOf(app, version);
+      const home = file(product);
       await mkdir(home, { recursive: true });
-      for (const name of [`${app.toLowerCase()}-beta.exe`, "uninstall.exe"]) await writeFile(path.join(home, name), stamped(await readFile(path.join(examples, "pretend.exe")), version));
+      for (const name of [exeOf(product), "uninstall.exe"]) await writeFile(path.join(home, name), stamped(await readFile(path.join(examples, "pretend.exe")), version));
       for (const [value, text] of [["DisplayVersion", version], ["InstallLocation", `"${home}"`], ["UninstallString", `"${home}\\uninstall.exe"`]]) {
-        reg("add", `${key}\\${app} Beta`, "/v", value, "/d", text, "/f");
-        if (!reg("query", `${key}\\${app} Beta`, "/v", value)) throw new Error("the registry did not take it");
+        reg("add", `${key}\\${product}`, "/v", value, "/d", text, "/f");
+        if (!reg("query", `${key}\\${product}`, "/v", value)) throw new Error("the registry did not take it");
       }
     },
     /** As if it was uninstalled from Windows. */
@@ -139,7 +146,7 @@ export async function place({ own = true } = {}) {
       return asked;
     },
     /** An app that somebody opened from outside. */
-    openApp: (app) => void spawn(file(`${app} Beta/${app.toLowerCase()}-beta.exe`), [], { env, stdio: "ignore", detached: true }).unref(),
+    openApp: (app) => void spawn([app, `${app} Beta`].map((product) => file(product, exeOf(product))).find(existsSync), [], { env, stdio: "ignore", detached: true }).unref(),
     /** Without a window, as Windows starts it. Says what windows there were until it ended, which have to be none. */
     async background({ until: done } = {}) {
       const { pid, ask, end } = await host(mounted ?? app, ["--background"]);
