@@ -6,9 +6,9 @@ to this worktree (`fork` is the copy and `origin` the repository of the authors)
 
 ## Where this stands
 
-26 December 2026, after the review of beta 5: what was left of E1 in `REVIEW-BETA3.md` is finished on
-`feat/sheetlight-ironcalc` (engine `a88adb75`, and rows that were edited saved without a height). P1 and P2, of
-pasting, are of `feat/sheetlight-beta2`. Nothing of this branch is half done.
+30 December 2026, for beta 9: the copy is at `44c71acf`. While sending number 14 to the authors we found that a
+minus before a product in parentheses was written without them, so `=C1/-(A1*B1)` became `=C1/-A1*B1`, also in the
+files of Excel when they were opened. Nothing is half done.
 What rows do not do as in Excel is in `apps/sheetlight/docs/qa/FINDINGS.md`.
 
 ## Goal
@@ -36,12 +36,13 @@ to go are the wrong values that come **without an error**, because nobody notice
 
 ## State
 
-26 December 2026. `Cargo.toml` points to the copy, commit `a88adb75b3b884fd1bc5f654fd2a23e93096bc1e`:
-IronCalc 0.9.1 (`119aada6`) and the 21 changes below. Built from there, all the tests pass. With
-the one before, `ad0598b6`, `qa.ps1 roundtrip` (33 of 33) and `edit` (505 pairs, none refused or repaired by Excel).
+30 December 2026. `Cargo.toml` points to the copy, commit `44c71acf73fd3ec347845320bb47e437d7aef4e1`:
+IronCalc 0.9.1 (`119aada6`), the 21 changes below, and a test that nests every operator in every other one. Built from
+there, all the tests pass, and `qa.ps1 roundtrip` and `values` give what they gave.
+With `ad0598b6`, `qa.ps1 edit` (505 pairs, none refused or repaired by Excel).
 
-The pull requests are not sent, and only the branch `sheetlight` is on GitHub: the branches `pr/…` are in
-the clone. Nothing is written to the authors without the maintainer deciding it.
+Four pull requests are sent: 1 and 2 are in IronCalc, and 3 and 14 wait for an answer. The other branches `pr/…`
+are only in the clone. Nothing is written to the authors without the maintainer deciding it.
 
 After changing the `rev`: `cargo test`, and take out of `apps/sheetlight/tests/corpus/known-gaps.json` what
 the tests say that passes now. `whole_ranges`, in `engine/workbook/formulas.rs`, was for ranges that the
@@ -65,9 +66,9 @@ and passes the tests by itself.
 
 | # | Branch | What was wrong | Without an error | On top of | State |
 |---|---|---|---|---|---|
-| 1 | `xlsx-tests-windows` | The tests of `xlsx` did not compile on Windows | — | | ready |
-| 2 | `datedif` | `DATEDIF` with `"yd"` and `"md"` | yes | | ready |
-| 3 | `text-order` | Order of texts: ñ, accents, signs, hyphens | yes | | ready |
+| 1 | `xlsx-tests-windows` | The tests of `xlsx` did not compile on Windows | — | | in IronCalc, #2035 |
+| 2 | `datedif` | `DATEDIF` with `"yd"` and `"md"` | yes | | in IronCalc, #2036 |
+| 3 | `text-order` | Order of texts: ñ, accents, signs, hyphens | yes | | sent, #2037 |
 | 4 | `criteria` | `COUNTIF`, `SUMIF`…: `<>text`, `<=text`, blanks, wildcards | yes | 3 | ready |
 | 5 | `arrays-in-single-values` | `SUMPRODUCT(1/COUNTIF(r,r))`, `SUM(LARGE(r,{1,2,3}))` | some | 4 | ready |
 | 6 | `legacy-intersection` | `SUMPRODUCT((MONTH(r)=1)*r2)` read from a file | some | 5 | ready |
@@ -78,7 +79,7 @@ and passes the tests by itself.
 | 11 | `texts-as-numbers` | `VALUE("16:48")`, `"(5)"`, `"1 1/2"`, dates with names | no | 10 | ready |
 | 12 | `offset-rank-sheet` | `OFFSET` with negative sizes, `RANK`, `SHEET(ref)`, `CELL("address")` | no | 7 | ready |
 | 13 | `empty-cells` | `MIN(IF(…))`, `AVERAGE(IF(…))` skipped the empty cells | yes | 8 | ready |
-| 14 | `power-parentheses` | `2^3^2` was written `(2^3)^2`, and a long chain overflowed the stack | no | | ready |
+| 14 | `power-parentheses` | `2^3^2` was written `(2^3)^2`, and a long chain overflowed the stack. `C1/-(A1*B1)` was written `C1/-A1*B1`, and `(-(A1*B1))^2` was `-A1*B1^2` | yes | | sent, #2038 |
 | 15 | `filtered-rows` | `SUBTOTAL(9, …)` counted the rows hidden by hand in a sheet with a filter | yes | | only in `sheetlight` |
 | 16 | `table-references` | `T[]`, `[ [#All], [c] ]`, capitals, columns with a new line; `SHEET(T[])` | no | | only in `sheetlight` |
 | 17 | `formula-at` | A formula that is not in a cell (data validations), and tables that change | — | 16 | only in `sheetlight` |
