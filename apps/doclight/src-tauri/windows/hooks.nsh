@@ -14,6 +14,7 @@
 !define BETA "Doclight Beta"
 !define BETA_EXE "doclight-beta.exe"
 !define BETA_LISTED "Software\Microsoft\Windows\CurrentVersion\Uninstall\${BETA}"
+!define PINNED "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
 
 ; Texts of the file types, in the language of the installer (1034 is Spanish).
 !macro DOCLIGHT_TYPE PROGID SPANISH ENGLISH
@@ -39,6 +40,18 @@
   DeleteRegValue SHCTX "Software\Classes\${EXTENSION}\OpenWithProgids" "${PROGID}"
   ; Written by versions before 0.3.
   DeleteRegKey SHCTX "Software\Classes\${EXTENSION}\OpenWithList\${MAINBINARYNAME}.exe"
+  ; 0.2 took the type for itself, and wrote down whose it was. Installed twice, it wrote its own name.
+  ReadRegStr $R0 SHCTX "Software\Classes\${EXTENSION}" ""
+  ${If} $R0 == "${PROGID}"
+    ReadRegStr $R0 SHCTX "Software\Classes\${EXTENSION}" "${PROGID}_backup"
+    ${If} $R0 == ""
+    ${OrIf} $R0 == "${PROGID}"
+      DeleteRegValue SHCTX "Software\Classes\${EXTENSION}" ""
+    ${Else}
+      WriteRegStr SHCTX "Software\Classes\${EXTENSION}" "" "$R0"
+    ${EndIf}
+  ${EndIf}
+  DeleteRegValue SHCTX "Software\Classes\${EXTENSION}" "${PROGID}_backup"
 !macroend
 
 !macro DOCLIGHT_FORGET_TYPES ID
@@ -59,8 +72,9 @@
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 !macroend
 
-; Whether a shortcut opens the beta, or this one because the installer was cut just after changing it. The answer goes in $R2.
-!macro BETA_SHORTCUT SHORTCUT
+; A shortcut to the beta, whose folder is in $R1, or to this one, is written again for this one. $R2 says whether it was one of them.
+; It can already open this one because the installer was cut just after changing it, or because it is of 0.2.
+!macro DOCLIGHT_SHORTCUT SHORTCUT
   !insertmacro IsShortcutTarget "${SHORTCUT}" "$R1\${BETA_EXE}"
   Pop $R2
   ${If} $R2 <> 1
@@ -75,7 +89,7 @@
 
 ; Where there was a shortcut there is one, with the new name. Renamed, it stays in its place of the desktop (SHCNE_RENAMEITEM).
 !macro BETA_RENAME FOLDER
-  !insertmacro BETA_SHORTCUT "${FOLDER}\${BETA}.lnk"
+  !insertmacro DOCLIGHT_SHORTCUT "${FOLDER}\${BETA}.lnk"
   ${If} $R2 = 1
     ${If} ${FileExists} "${FOLDER}\${PRODUCTNAME}.lnk"
       Delete "${FOLDER}\${BETA}.lnk"
@@ -97,7 +111,7 @@
     !insertmacro BETA_RENAME "$SMPROGRAMS"
     !insertmacro BETA_RENAME "$DESKTOP"
     ; Windows knows what is pinned by its file, so it keeps the old name.
-    !insertmacro BETA_SHORTCUT "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\${BETA}.lnk"
+    !insertmacro DOCLIGHT_SHORTCUT "${PINNED}\${BETA}.lnk"
     DeleteRegValue SHCTX "Software\RegisteredApplications" "${BETA}"
     DeleteRegKey SHCTX "Software\Classes\Applications\${BETA_EXE}"
     DeleteRegKey SHCTX "Software\${BETA}"
@@ -111,6 +125,18 @@
       RMDir "$R1"
       DeleteRegKey SHCTX "${BETA_LISTED}"
     ${EndIf}
+  ${EndIf}
+!macroend
+
+; 0.2 had this same name, folder and exe, and its types go on opening with this one. Only its shortcuts are wrong: they say that
+; the window is of another program, and the taskbar would show it apart.
+!macro OLD_SHORTCUTS
+  ReadRegStr $R2 SHCTX "Software\Classes\Doclight.Docx" ""
+  ${If} $R2 != ""
+    SetOutPath $INSTDIR
+    !insertmacro DOCLIGHT_SHORTCUT "$SMPROGRAMS\${PRODUCTNAME}.lnk"
+    !insertmacro DOCLIGHT_SHORTCUT "$DESKTOP\${PRODUCTNAME}.lnk"
+    !insertmacro DOCLIGHT_SHORTCUT "${PINNED}\${PRODUCTNAME}.lnk"
   ${EndIf}
 !macroend
 
@@ -140,12 +166,13 @@
   WriteRegStr SHCTX "Software\RegisteredApplications" "${PRODUCTNAME}" "${DOCLIGHT_KEY}\Capabilities"
 
   !insertmacro BETA_REMOVE
+  !insertmacro OLD_SHORTCUTS
   !insertmacro DOCLIGHT_REFRESH
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
   !insertmacro DOCLIGHT_FORGET_TYPES "${DOCLIGHT_ID}"
-  ; Those of 0.2, over which this one can be installed.
+  ; Those of 0.2.
   !insertmacro DOCLIGHT_FORGET_TYPES "Doclight"
   DeleteRegKey SHCTX "${DOCLIGHT_APP}"
   DeleteRegValue SHCTX "Software\RegisteredApplications" "${PRODUCTNAME}"
