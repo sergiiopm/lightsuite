@@ -4,6 +4,7 @@ import {
   type ApplyResult,
   type CsvOptions,
   type DocumentInfo,
+  type EngineEvent,
   type EngineOp,
   type OpenOptions,
   type SaveFormat,
@@ -103,6 +104,8 @@ export class SessionManager {
   readonly question: Store<Question | null> = createStore<Question | null>(null);
 
   private openQueue: Promise<unknown> = Promise.resolve();
+  /** How far the workbooks that have no tab yet are loaded. A small CSV ends before the answer that opens it arrives. */
+  private readonly early = new Map<DocumentInfo["doc"], EngineEvent>();
   private readonly skippedOnClose = new Set<string>();
   private allowWindowClose = false;
   private readonly unsubscribe: () => void;
@@ -114,7 +117,8 @@ export class SessionManager {
   ) {
     this.unsubscribe = engine.subscribe((event) => {
       const session = this.state.get().sessions.find((s) => s.doc === event.doc);
-      session?.handleEvent(event);
+      if (session) session.handleEvent(event);
+      else if (event.type === "loadProgress") this.early.set(event.doc, event);
     });
   }
 
@@ -183,7 +187,16 @@ export class SessionManager {
   }
 
   private createSession(info: DocumentInfo, source: OpenSource): WorkbookSession {
-    return new WorkbookSession(this.engine, info, info.path ? 0 : nextUntitled(this.sessions), source);
+    const session = new WorkbookSession(this.engine, info, info.path ? 0 : nextUntitled(this.sessions), source);
+    this.catchUp(session);
+    return session;
+  }
+
+  /** Tells a tab what was said of its workbook before it was there. */
+  private catchUp(session: WorkbookSession): void {
+    const event = this.early.get(session.doc);
+    this.early.delete(session.doc);
+    if (event) session.handleEvent(event);
   }
 
   // ----- new / open ----------------------------------------------------------
@@ -303,6 +316,7 @@ export class SessionManager {
       else return false;
       const oldDoc = session.doc;
       session.replaceInfo(info);
+      this.catchUp(session);
       await this.engine.closeDocument(oldDoc).catch(() => undefined);
       return true;
     } catch (error) {

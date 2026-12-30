@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import type { EngineEventListener } from "@/engine/contract";
+import { SessionManager } from "@/hooks/session-manager";
 import { windowTitle } from "@/hooks/workbook-session";
 import { setup } from "./helpers";
 
@@ -362,5 +364,30 @@ describe("WorkbookSession: sheets and selection", () => {
     expect(session.load.get()).toBeNull();
     session.handleEvent({ type: "backendChanged", doc: session.doc, backend: "csv" });
     expect(session.info.backend).toBe("csv");
+  });
+
+  it("knows how the loading of a CSV ended before its tab was there", async () => {
+    const { engine, files, hooks } = await setup();
+    let tell: EngineEventListener = () => undefined;
+    engine.subscribe = (listener) => { tell = listener; return () => undefined; };
+    const manager = new SessionManager(engine, files, hooks);
+    const open = engine.openDocument.bind(engine);
+    let error: string | null = null;
+    engine.openDocument = async (path, options) => {
+      const info = await open(path, options);
+      tell({ type: "loadProgress", doc: info.doc, rowsLoaded: 2, bytesRead: 7, bytesTotal: 7, done: true, error });
+      return { ...info, loading: true };
+    };
+    engine.files.set("C:\\a.csv", "a;b\n1;2");
+    engine.files.set("C:\\b.csv", "a;b\n1;2");
+    const session = (await manager.openPath("C:\\a.csv"))!;
+    expect(session.load.get()).toBeNull();
+    expect(session.info.loading).toBe(false);
+    // Also with other options, which is another workbook in the same tab.
+    await manager.reopenCsv(session, { delimiter: "," });
+    expect(session.load.get()).toBeNull();
+    // What went wrong is said.
+    error = "No se ha podido leer";
+    expect((await manager.openPath("C:\\b.csv"))!.load.get()).toMatchObject({ rowsLoaded: 2, done: true, error });
   });
 });

@@ -80,11 +80,12 @@ Found when conditional formats began to be made here:
 | `1.000`, `10,5` and `15/6/2026` were read in a rule as Windows writes them, not as chosen in the options | The engine read them. Now the page does, as those of the cells, and gives the engine a value that is the same in every region |
 | 0 or 2.7 in "How many" made a rule of 1 or 3 | The field corrected it alone. Now it says what it has to be |
 
-Found after beta 8, while sending the corrections of the engine to its authors:
+Found after beta 8, the first one while sending the corrections of the engine to its authors, and the other by a test of the real program that failed now and then:
 
 | Problem | Cause |
 |---|---|
 | **A minus before a product in parentheses gave another result**: `=C1/-(A1*B1)` and `=(-(A1*B1))^2`, on opening a file of Excel, and those typed here once they were saved, moved, or rows were inserted before them | The engine writes each formula to keep it and reads it again, and it wrote `=C1/-A1*B1`. A test nests now every operator in every other one |
+| A small CSV said *Loading* at the bottom for ever, almost always when it was opened in a window that was already there | It ended loading before its tab was there to hear it. The last thing said is kept now until the tab comes, also when it is that the file could not be read |
 
 The last four of the table before this one were found by the [review of beta 8](../../../../docs/sheetlight/REVIEW-BETA8.md). The faults that the first independent review found are in [`docs/sheetlight/REVIEW.md`](../../../../docs/sheetlight/REVIEW.md), each one with its answer.
 

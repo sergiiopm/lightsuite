@@ -410,6 +410,16 @@ const tests = {
     assert.equal(await app.read("C2"), "=A2+B2");
   },
 
+  async "a small CSV that opens in a window that is there does not stay loading"({ start, file }) {
+    const app = await start();
+    for (const name of ["uno.csv", "dos.csv", "tres.csv", "cuatro.csv"]) {
+      await writeFile(file(name), "a;b\r\n1;2\r\n");
+      await app.ask(`run ${file(name)}`);
+      await app.opened(name);
+      await until(async () => !(await app.page.locator(".loading").count()), `${name} stays loading`);
+    }
+  },
+
   async "the window says which build it is"({ start }) {
     const [, name, version] = /^(Sheetlight(?: \D+)?) (\S+)$/.exec(process.env.SHEETLIGHT_EDITION ?? "Sheetlight 1.0.0");
     const app = await start();
