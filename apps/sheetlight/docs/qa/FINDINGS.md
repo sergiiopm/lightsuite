@@ -66,6 +66,7 @@ Found by the [review of the beta](../../../../docs/sheetlight/REVIEW-BETA.md), a
 | A sheet with the rest of its columns hidden (`defaultColWidth="0"`) showed them and could not be printed | Review of beta 3 (G2) | They are hidden |
 | **Excel did not open the file** after deleting all the cells of a group of sparklines, after adding a chart to a package that names its `.rels` one by one, or after duplicating a sheet with cells of an XML map | Review of beta 3 (G3, G4, G5) | The group goes with them, the new `.rels` have a type, and that part is not copied |
 | A workbook with icons could not be printed, and a centred text that went out of the last column was cut | Review of beta 3 (E2, E3) | Icons are drawn in the paper, and the text is part of what is printed |
+| The date, the name of the file, `tauri.localhost` and the number of the page were printed over and under a sheet whose paper was not that of the printer | The first days of use of Doclight, which had the same | The print window of WebView2 adds them unless its box *Headers and footers* is clear. It now is at each start |
 | A row did not grow with a large font chosen before typing, nor with Alt+Enter, and one that grew here was not taller in Excel | Review of beta 5 (E1) | The engine set a height of its own as if by hand. Now it sets none, and a row that was edited is saved without the old one |
 
 Found when conditional formats began to be made here:

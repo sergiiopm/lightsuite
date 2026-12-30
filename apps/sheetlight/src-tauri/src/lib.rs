@@ -19,11 +19,14 @@ mod snap;
 #[cfg(windows)]
 #[path = "../../../doclight/src-tauri/src/leftover.rs"]
 mod leftover;
+#[cfg(windows)]
+#[path = "../../../doclight/src-tauri/src/print_window.rs"]
+mod print_window;
 /// The list that the launcher of the suite reads. The interface has its own.
 #[allow(dead_code)]
 #[path = "../../../doclight/src-tauri/src/recent.rs"]
 mod recent;
-/// What `recent` takes from Doclight, and the tests of `leftover`.
+/// What `recent` takes from Doclight, and `print_window`, and their tests with those of `leftover`.
 mod documents {
     pub fn name(path: &std::path::Path) -> String {
         path.file_name().unwrap_or_default().to_string_lossy().into_owned()
@@ -183,7 +186,10 @@ pub fn run() {
             app.manage(recent::RecentFiles::new(data.join("recent.json")));
             app.manage(engine::commands::start_engine(app.handle().clone(), data.join("recovery")));
             #[cfg(windows)]
-            leftover::clear(&data);
+            {
+                leftover::clear(&data);
+                print_window::without_headers(&data);
+            }
             let config = app.config().app.windows.first().ok_or("no window in tauri.conf.json")?;
             // For the paste commands of the menus. The page only ever runs our own code.
             let mut window = WebviewWindowBuilder::from_config(app.handle(), config)?.enable_clipboard_access();

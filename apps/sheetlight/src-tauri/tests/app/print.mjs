@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { cp, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { neverAddsHeaders } from "../../../../doclight/src-tauri/tests/app/print-window.mjs";
 import { until, workbooks } from "./harness.mjs";
 
 /** The size of each page of a PDF of Chromium, in points. */
@@ -70,6 +71,14 @@ export const print = {
     await app.dialog.getByRole("button", { name: "Imprimir", exact: true }).click();
     await app.dialog.waitFor({ state: "detached" });
     assert.equal(await app.page.evaluate(() => window.printed), count);
+  },
+
+  async "the print window never adds the headers of the browser"({ start, data }) {
+    await neverAddsHeaders(data, async () => {
+      const app = await start();
+      await app.close();
+      await app.ended();
+    });
   },
 
   async "the launcher finds what was opened and saved in recent.json"({ start, file, data }) {

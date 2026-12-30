@@ -11,7 +11,8 @@ Printing and PDF with the page setup of the file. The dialog changes it for that
 - `draw.ts`: one page as an SVG. The grid's own `BaseRenderer` and the renderer of the charts draw it, through
   `svg-context.ts`, a canvas that writes SVG: the paper looks like the screen and its texts are texts.
 - `headers.ts`: the codes of the headers and footers.
-- `output.ts`: puts the pages in the document and prints them. The PDF is made by `src-tauri/src/print.rs`.
+- `output.ts`: puts the pages in the document and prints them, with the print window of WebView2. It would write the date and its address on
+  another paper than that of the sheet: `print_window.rs`, from Doclight, prevents it. The PDF is made by `src-tauri/src/print.rs`.
 
 ## What Excel does
 
