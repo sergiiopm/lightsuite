@@ -26,7 +26,7 @@ const uninstall = async (t, app) => {
 
 /** Only the false app of this test, by its path. */
 const endApp = (at) => execFileSync("powershell", ["-NoProfile", "-Command",
-  `Get-Process doclight, doclight-beta -ErrorAction SilentlyContinue | Where-Object Path -like '${at.data}\\*' | Stop-Process -Force`], { windowsHide: true });
+  `Get-Process doclight* | Where-Object Path -like '${at.data}\\*' | Stop-Process -Force`], { windowsHide: true });
 
 /** Somebody who opens an app and wants to update it at once. Whichever comes first, the other does not happen. */
 const quickly = (ms) => [async (at) => {
@@ -117,6 +117,9 @@ const tests = {
     await at.install("Doclight", "1.0.0-beta.10");
     await at.orders("keeps");
     const t = await at.start();
+    // First it tries to take out the beta, as each time that it starts.
+    await until(async () => (await at.ran()).length === 2, "it did not try");
+    await t.has("Abrir Doclight");
     await uninstall(t, "Doclight");
     await t.has("Instalar Doclight");
     assert(at.gone("Doclight"));
