@@ -91,9 +91,24 @@ fn differences(actor: &Actor, doc: DocumentId) -> Vec<String> {
 #[test]
 fn every_rule_shows_what_excel_shows() {
     let actor = Actor::start();
-    let doc = actor.open(&corpus("36-rules.xlsx")).unwrap().doc;
-    let today = measured().today;
+    let info = actor.open(&corpus("36-rules.xlsx")).unwrap();
+    let doc = info.doc;
+    let Measured { today, cases, .. } = measured();
     actor.call(move |s| s.set_today(doc, today)).unwrap();
+    // In a formula `TODAY()` is the day of the clock, so the dates of that rule go on as many days as have gone by.
+    let case = cases.iter().find(|case| case.name == "greater than today").unwrap();
+    let sheet = info.sheets.iter().find(|s| s.name == case.sheet).unwrap().id;
+    let number = |row, col| match actor.cell(doc, sheet, row, col).value {
+        CellValue::Number { value } => Some(value),
+        _ => None,
+    };
+    actor.set(doc, sheet, 60, 0, "=TODAY()");
+    let gone = number(60, 0).unwrap() - today;
+    for row in 1..=case.fills.len() as u32 {
+        if let Some(date) = number(row, case.col).filter(|date| *date > 40_000.0) {
+            actor.set(doc, sheet, row, case.col, &(date + gone).to_string());
+        }
+    }
     let found = differences(&actor, doc);
     assert!(found.is_empty(), "{} differences:\n{}", found.len(), found.join("\n"));
 }
