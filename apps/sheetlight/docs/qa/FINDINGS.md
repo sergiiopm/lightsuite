@@ -30,6 +30,7 @@ Most serious first. Each one has a test.
 | Files that Excel had to repair or could not open after deleting a sheet or columns | 04, 05, 26 | Rules that named what no longer exists |
 | Pasting transposed left the references of formulas as they were | — | Not done |
 | `#VALUE!` in place of dates such as `15 de marzo de 2023`, and `€9.360,00` for `9.360,00 €` | 01, 26, `presupuesto_familiar` | The formatter of the engine. Sheetlight has its own now |
+| Dates that the file keeps as text (`t="d"`, `2027-01-01T00:00:00.000Z`) were `#N/IMPL`, and an `IFERROR` that read them gave 0 | a workbook of forecasts | The engine did not read that kind of cell. A time zone (`+02:00`) or a day that does not exist, for which Excel does not open the file, is `#VALUE!` |
 | Times and cents rounded down (`11:29` for `11:30`) | `horario_calendario` | The binary number was rounded, not the 15 digits |
 | Notes lost their format and conversations when their row moved | 10 | They were written again |
 | E-mail addresses turned blue and underlined when inserting a row | `clientes_inventario` | The cell was typed again |

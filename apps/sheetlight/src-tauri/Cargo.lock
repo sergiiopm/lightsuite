@@ -1901,7 +1901,7 @@ checksum = "791930b43c0d5973160d90a8f3894509f2b273430f5c5c73b668636d0287c5c0"
 [[package]]
 name = "ironcalc"
 version = "0.9.1"
-source = "git+https://github.com/sergiiopm/IronCalc?rev=44c71acf73fd3ec347845320bb47e437d7aef4e1#44c71acf73fd3ec347845320bb47e437d7aef4e1"
+source = "git+https://github.com/sergiiopm/IronCalc?rev=b9ce2dd77f82d3942142f189fe291ebb9a6a563a#b9ce2dd77f82d3942142f189fe291ebb9a6a563a"
 dependencies = [
  "bitcode",
  "chrono",
@@ -1916,7 +1916,7 @@ dependencies = [
 [[package]]
 name = "ironcalc_base"
 version = "0.9.1"
-source = "git+https://github.com/sergiiopm/IronCalc?rev=44c71acf73fd3ec347845320bb47e437d7aef4e1#44c71acf73fd3ec347845320bb47e437d7aef4e1"
+source = "git+https://github.com/sergiiopm/IronCalc?rev=b9ce2dd77f82d3942142f189fe291ebb9a6a563a#b9ce2dd77f82d3942142f189fe291ebb9a6a563a"
 dependencies = [
  "bitcode",
  "chrono",

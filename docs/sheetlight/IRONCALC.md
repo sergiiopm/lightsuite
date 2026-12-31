@@ -6,7 +6,10 @@ to this worktree (`fork` is the copy and `origin` the repository of the authors)
 
 ## Where this stands
 
-30 December 2026, for beta 9: the copy is at `44c71acf`. While sending number 14 to the authors we found that a
+31 December 2026: the copy is at `b9ce2dd7`, with number 22: the dates that a file keeps as text (`t="d"`)
+were `#N/IMPL`. A real workbook gave 2,011 wrong results of 2,781 for twelve such dates.
+
+30 December 2026, for beta 9: the copy was at `44c71acf`. While sending number 14 to the authors we found that a
 minus before a product in parentheses was written without them, so `=C1/-(A1*B1)` became `=C1/-A1*B1`, also in the
 files of Excel when they were opened. Nothing is half done.
 What rows do not do as in Excel is in `apps/sheetlight/docs/qa/FINDINGS.md`.
@@ -36,8 +39,8 @@ to go are the wrong values that come **without an error**, because nobody notice
 
 ## State
 
-30 December 2026. `Cargo.toml` points to the copy, commit `44c71acf73fd3ec347845320bb47e437d7aef4e1`:
-IronCalc 0.9.1 (`119aada6`), the 21 changes below, and a test that nests every operator in every other one. Built from
+31 December 2026. `Cargo.toml` points to the copy, commit `b9ce2dd77f82d3942142f189fe291ebb9a6a563a`:
+IronCalc 0.9.1 (`119aada6`), the 22 changes below, and a test that nests every operator in every other one. Built from
 there, all the tests pass, and `qa.ps1 roundtrip` and `values` give what they gave.
 With `ad0598b6`, `qa.ps1 edit` (505 pairs, none refused or repaired by Excel).
 
@@ -87,6 +90,7 @@ and passes the tests by itself.
 | 19 | `single-values` | `@` before `ROUND(name,2)` and `INDEX` with `MATCH`; typed, they were saved as dynamic arrays | no | 6 | only in `sheetlight` |
 | 20 | `searched-ranges` | 5,000 `VLOOKUP` over 20,000 rows took 16 s at each edit: every one read the whole column | — | 4, 7 | only in `sheetlight` |
 | 21 | `typed-heights` | Typing several lines or in a large font set a height for the row, too small and as if by hand | yes | | only in `sheetlight` |
+| 22 | `iso-dates` | Dates kept as ISO 8601 text in the file (`t="d"`) were `#N/IMPL!`, and what read them an error or the value of an `IFERROR` | some | | only in `sheetlight` |
 
 0.9.1 already corrected `CONVERT` of temperatures, `SECOND`, `AGGREGATE`, `AREAS`, unions and
 intersections, `LOOKUP(2,1/(…))`, `UPPER("ß")` and dates of 1900.
