@@ -5,7 +5,7 @@
 
 #[path = "../../../doclight/src-tauri/src/allowed.rs"]
 mod allowed;
-#[path = "../../../doclight/src-tauri/src/browser.rs"]
+#[path = "../../../../crates/one-window/browser.rs"]
 mod browser;
 mod commands;
 mod dialogs;
@@ -28,14 +28,14 @@ mod page;
 #[allow(dead_code)]
 #[path = "../../../doclight/src-tauri/src/recent.rs"]
 mod recent;
-#[path = "../../../doclight/src-tauri/src/snap.rs"]
+#[path = "../../../../crates/one-window/snap.rs"]
 mod snap;
 mod screens;
 #[path = "../../../doclight/src-tauri/src/spelling.rs"]
 mod spelling;
 mod system;
 mod trouble;
-#[path = "../../../doclight/src-tauri/src/window.rs"]
+#[path = "../../../../crates/one-window/window.rs"]
 mod window;
 
 use std::hash::{DefaultHasher, Hash, Hasher};

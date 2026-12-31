@@ -5,7 +5,7 @@
 
 #[path = "../../../doclight/src-tauri/src/allowed.rs"]
 mod allowed;
-#[path = "../../../doclight/src-tauri/src/browser.rs"]
+#[path = "../../../../crates/one-window/browser.rs"]
 mod browser;
 mod commands;
 mod dialogs;
@@ -28,11 +28,11 @@ mod paper;
 #[path = "../../../doclight/src-tauri/src/recent.rs"]
 mod recent;
 pub mod recognise;
-#[path = "../../../doclight/src-tauri/src/snap.rs"]
+#[path = "../../../../crates/one-window/snap.rs"]
 mod snap;
 mod system;
 mod trouble;
-#[path = "../../../doclight/src-tauri/src/window.rs"]
+#[path = "../../../../crates/one-window/window.rs"]
 mod window;
 mod word;
 

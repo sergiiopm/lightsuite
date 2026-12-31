@@ -1,5 +1,5 @@
 #[cfg(windows)]
-#[path = "../../../doclight/src-tauri/src/browser.rs"]
+#[path = "../../../../crates/one-window/browser.rs"]
 mod browser;
 // Phase 1 contract stubs: remove the `allow`s once each module is wired in.
 #[allow(dead_code)]
@@ -17,7 +17,7 @@ mod print;
 mod region;
 // The one of Doclight, until the suite shares its window (docs/sheetlight/DESIGN.md).
 #[cfg(windows)]
-#[path = "../../../doclight/src-tauri/src/snap.rs"]
+#[path = "../../../../crates/one-window/snap.rs"]
 mod snap;
 #[cfg(windows)]
 #[path = "../../../doclight/src-tauri/src/leftover.rs"]

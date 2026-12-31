@@ -1,9 +1,9 @@
 //! The native side of the launcher. `commands.rs` is the way in from the interface.
 //!
-//! The modules of the window are the ones of Doclight, compiled from there without a change until the apps share a crate.
+//! The modules of the window are those of `crates/one-window`, and others are the ones of Doclight, compiled from there without a change.
 
 mod background;
-#[path = "../../../doclight/src-tauri/src/browser.rs"]
+#[path = "../../../../crates/one-window/browser.rs"]
 mod browser;
 mod carried;
 mod commands;
@@ -24,13 +24,13 @@ mod processes;
 mod recent;
 mod renewal;
 mod signed;
-#[path = "../../../doclight/src-tauri/src/snap.rs"]
+#[path = "../../../../crates/one-window/snap.rs"]
 mod snap;
 mod suite;
 mod system;
 mod version;
 #[allow(dead_code)]
-#[path = "../../../doclight/src-tauri/src/window.rs"]
+#[path = "../../../../crates/one-window/window.rs"]
 mod window;
 
 use std::hash::{DefaultHasher, Hash, Hasher};

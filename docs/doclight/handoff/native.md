@@ -102,7 +102,7 @@ adding a word to the dictionary, network drives, and the Snap Layouts menu with 
   a document removes temporary files of it older than 10 minutes. The own files of Doclight use a plain rename.
 - **Files the page may touch** (`src/allowed.rs`): `readFile`, `exportText` and `exportPdf` take only paths from a dialog, a
   drop, the command line, the recent files, or right inside a picked folder. `open` and the saves are not limited.
-- **The browser has no keys of its own** (`src/browser.rs`, the same file in the five apps). It had F5, Ctrl+P, Ctrl+F and others, and the page only
+- **The browser has no keys of its own** (`src/browser.rs`, the other four have the one of `crates/one-window`). It had F5, Ctrl+P, Ctrl+F and others, and the page only
   stopped those that it listens to. Under a question it listens to none, so F5 loaded the page again, and what had been written since the last recovery copy
   was lost. `AreBrowserAcceleratorKeysEnabled` turns them off, and the keys still reach the page. Those of editing stay, as Ctrl+C and Ctrl+Z.
   It is set right after the window is made, because once a page begins to load it only counts for the next one. With `npx tauri dev` they stay.
