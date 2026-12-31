@@ -6,7 +6,8 @@
   From them hang the settings, the recent documents, the recovery copies, the jump list, the pins and what people chose in *Default apps*, which Windows lets no program choose again. Do not "clean" them.
 - **Its installer takes the place of the beta** (`windows/hooks.nsh`), and the line of the beta in the list of Windows goes the last. While it is there, the launcher runs the installer again.
   Tried in a new Windows 11 with everything chosen, pinned and not saved, cut halfway, with the exe of the beta in use, by hand with the beta open, and over 0.2.6.
-- The exe and the installer are in `doclight-candidate-1.0.0`, next to the other worktrees.
+- **1.0.1** is 1.0 without the keys of the browser, with which what was not saved could be lost (see *How it works*).
+- The exe and the installer are in `doclight-candidate-1.0.1`, next to the other worktrees.
 - **Updating a table of contents keeps its levels** (e5d00aa). `tocLevels` answers with the range of its `\o`, or the deepest of its `\t`, or all nine. A new table takes three. Other levels chosen in the dialog are written in the instruction.
 - **Memory of the page tests.** In beta 8 they lost some processes for lack of memory with four at a time, and three files among them were never named nor repeated, so the READY of the script was not whole.
   Run again whole with two at a time, over the same build, all 63 files pass at once, 1227 tests, in three minutes and without reaching 8 GB.
