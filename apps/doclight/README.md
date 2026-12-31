@@ -27,7 +27,7 @@ Install it with [Lightsuite](../../README.md#download), which also keeps it up t
 - Styles, lists, tables, images, shapes, equations, links and a table of contents
 - Comments and tracked changes, shown beside the page
 - Find and replace, an outline of the headings, and a palette with every command
-- Several documents in tabs. Pull a tab out of the bar and it has its own window, for example on another screen
+- Several documents in tabs. Pull a tab out of the bar and it has its own window, for example on another screen. Drop it on the bar of another window and it joins it
 - A light and a dark theme, Spanish and English
 
 A Word file is saved by changing only the parts you edited. What Doclight does not understand stays in the file, and it tells you when it finds something it cannot show.
@@ -48,7 +48,6 @@ A Word file is saved by changing only the parts you edited. What Doclight does n
 - "Replace all" does not change the text in boxes, although the search counts it.
 - A file without a paper size opens in Letter.
 - In a narrow window with many tabs, the open one can be out of sight. It is in the list of tabs.
-- A tab goes back to another window from its menu, with the right button. Dropping it on the bar of that window does not join them.
 - After inserting a text box, click inside it to write.
 - On dark paper, some drawings have a white ground.
 - A PDF has its pictures at 200 pixels per inch, as those that Word makes. "Export to PDF with the original images", in the palette, keeps them whole.

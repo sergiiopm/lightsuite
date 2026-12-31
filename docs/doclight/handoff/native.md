@@ -9,7 +9,7 @@
 - **1.0.1** is 1.0 without the keys of the browser, with which what was not saved could be lost (see *How it works*).
 - **1.1.0** has several windows. A tab pulled out of the bar has its own, and goes on in it with its unsaved changes and with what can be undone.
   A window taken by its only tab to the bar of another one joins it, in the place where the pointer is (see *How it works*).
-- The exe and the installer are in `doclight-candidate-1.0.1`, next to the other worktrees.
+- The exe and the installer are in `doclight-candidate-1.1.0-final`, next to the other worktrees.
 - **Updating a table of contents keeps its levels** (e5d00aa). `tocLevels` answers with the range of its `\o`, or the deepest of its `\t`, or all nine. A new table takes three. Other levels chosen in the dialog are written in the instruction.
 - **Memory of the page tests.** In beta 8 they lost some processes for lack of memory with four at a time, and three files among them were never named nor repeated, so the READY of the script was not whole.
   Run again whole with two at a time, over the same build, all 63 files pass at once, 1227 tests, in three minutes and without reaching 8 GB.
