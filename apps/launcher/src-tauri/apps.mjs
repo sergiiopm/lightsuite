@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 const APPS = {
   doclight: ["doclight-candidate-1.0.1", "7ed69331a2fbe744276e3fc5cede3422a5696304f471541428a097c1eea3ab46"],
   sheetlight: ["sheetlight-candidate-beta10", "63de7db51c4c93718544fa4dc8dd9fc6e920124051f295105ff2aa60078ec07a"],
-  slidelight: ["slidelight-candidate-beta5", "0465df3849c9cbab8c88142586fc2d7466a551ab245eb44672b1416128df7ba7"],
+  slidelight: ["slidelight-candidate-beta6", "bb560134c4511192f198ea58f33497e31bed80a8c2975233a9506085a8ffaaf4"],
   prooflight: ["prooflight-candidate-beta8", "6e1897b897a1004e2fefde185f6afebb4d6a8f8d5dbad77d8213d0d515d5e199"],
 };
 const tauri = path.dirname(fileURLToPath(import.meta.url));
