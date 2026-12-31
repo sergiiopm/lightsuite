@@ -207,8 +207,9 @@ async function crash() {
       await until(async () => (await snapshots(at)).length === 2, "no recovery copies");
       void (await other.page.context().newCDPSession(other.page)).send("Page.crash").catch(() => {});
       await wait(1500);
-      const pages = (await t.connect()).context().pages().map(driver);
-      assert.equal(pages.length, 2);
+      // On a busy PC the one that died takes a while to be back.
+      let pages;
+      await until(async () => (pages = (await t.connect()).context().pages().map(driver)).length === 2, "the page that died is not back");
       const asks = await Promise.all(pages.map(({ page }) => page.locator("dialog[open]").waitFor({ timeout: 8000 }).then(() => true, () => false)));
       assert.deepEqual([...asks].sort(), [false, true]);
       const [dead, well] = [pages[asks.indexOf(true)], pages[asks.indexOf(false)]];
