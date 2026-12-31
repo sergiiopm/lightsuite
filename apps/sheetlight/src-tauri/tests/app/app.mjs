@@ -93,6 +93,49 @@ const tests = {
     assert.deepEqual(await readdir(copies), []);
   },
 
+  async "H1 a page that starts again offers what was not saved, also after a crash"({ start, file, data }) {
+    await writeFile(file("ventas.csv"), "a;b\r\n1;2\r\n");
+    const app = await start(file("ventas.csv"));
+    await app.opened("ventas.csv");
+    await app.type("B2", "perdido");
+    // There was no time for a copy.
+    await app.page.reload();
+    await app.dialog.waitFor({ timeout: 20_000 });
+    assert.match(await app.dialog.textContent(), /ventas\.csv/);
+    await app.keys.press("Enter");
+    await app.opened("ventas.csv");
+    assert.deepEqual([await app.dirty(), await app.read("B2")], [true, "perdido"]);
+    await app.type("A2", "también");
+    assert.equal(await app.read("A2"), "también");
+    const next = await app.crash();
+    await next.dialog.waitFor({ timeout: 20_000 });
+    await next.keys.press("Enter");
+    await next.opened("ventas.csv");
+    assert.deepEqual([await next.read("A2"), await next.read("B2")], ["también", "perdido"]);
+    await next.save();
+    assert.equal(await text(file("ventas.csv")), "a;b\r\ntambién;perdido\r\n");
+    assert.deepEqual(await readdir(path.join(data, "recovery")), []);
+    await next.close();
+    await next.ended();
+  },
+
+  async "F5 loads nothing again under a question"({ start, file }) {
+    await writeFile(file("ventas.csv"), "a;b\r\n1;2\r\n");
+    const app = await start(file("ventas.csv"), { dialogs: true });
+    await app.opened("ventas.csv");
+    await app.type("B2", "escrito");
+    await app.keys.press("Control+w");
+    await app.dialog.waitFor();
+    // Pressed for real. The browser had its own F5, which under a question nobody stopped.
+    await app.page.evaluate(() => window.addEventListener("keydown", ({ key }) => (window.heard = key), true));
+    const heard = () => app.page.evaluate(() => window.heard === "F5").catch(() => false);
+    assert.equal(await app.ask("key 116"), "ok");
+    await until(heard, "the page did not hear the key, or it is another page");
+    await pause(1500);
+    assert(await heard(), "the page loaded again");
+    assert.equal(await app.tab(), "ventas.csv");
+  },
+
   async "S1 a comma CSV is saved with commas"({ start, file }) {
     const before = 'id,cliente,importe,codigo\r\n1,"Peña, SL",12.50,08001\r\n2,Luz,1.25,08002\r\n';
     await writeFile(file("comas.csv"), before);

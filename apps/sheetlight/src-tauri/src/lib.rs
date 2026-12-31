@@ -1,3 +1,6 @@
+#[cfg(windows)]
+#[path = "../../../doclight/src-tauri/src/browser.rs"]
+mod browser;
 // Phase 1 contract stubs: remove the `allow`s once each module is wired in.
 #[allow(dead_code)]
 mod charts;
@@ -22,6 +25,8 @@ mod leftover;
 #[cfg(windows)]
 #[path = "../../../doclight/src-tauri/src/print_window.rs"]
 mod print_window;
+#[cfg(windows)]
+mod system;
 /// The list that the launcher of the suite reads. The interface has its own.
 #[allow(dead_code)]
 #[path = "../../../doclight/src-tauri/src/recent.rs"]
@@ -71,6 +76,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use tauri::webview::PageLoadEvent;
 use tauri::{Emitter, Manager, WebviewWindowBuilder};
 
 /// Runs apart from the user's Sheetlight, with its own data and its own single instance (tests).
@@ -192,11 +198,26 @@ pub fn run() {
             }
             let config = app.config().app.windows.first().ok_or("no window in tauri.conf.json")?;
             // For the paste commands of the menus. The page only ever runs our own code.
-            let mut window = WebviewWindowBuilder::from_config(app.handle(), config)?.enable_clipboard_access();
+            let mut window = WebviewWindowBuilder::from_config(app.handle(), config)?.enable_clipboard_access().on_page_load(|window, load| {
+                // A page that loads again, as after a crash, has no workbooks.
+                if load.event() == PageLoadEvent::Started {
+                    window.state::<engine::actor::Engine>().abandon();
+                    #[cfg(windows)]
+                    snap::remove();
+                }
+            });
             if let Some(folder) = own {
                 window = window.data_directory(folder);
             }
-            window.build()?;
+            let window = window.build();
+            #[cfg(windows)]
+            {
+                let window = window.unwrap_or_else(|error| system::stop_without_webview(&error.to_string()));
+                browser::turn_off_keys(&window);
+                browser::listen_to_failures(&window)?;
+            }
+            #[cfg(not(windows))]
+            window?;
             Ok(())
         })
         .on_window_event(|_window, _event| {

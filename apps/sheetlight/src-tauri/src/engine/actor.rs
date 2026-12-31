@@ -823,6 +823,13 @@ impl Engine {
         Ok(rx)
     }
 
+    /// The page that had the documents is gone, and the next one knows of none. What was not saved stays in its copies,
+    /// for that one to offer. Each half on its own: a copy that panics keeps nobody's document open.
+    pub fn abandon(&self) {
+        let _ = self.send(|s| Ok(s.copy_all()));
+        let _ = self.send(|s| Ok(s.docs.clear()));
+    }
+
     /// Runs `f` on the engine thread and awaits its result.
     pub async fn call<T: Send + 'static>(
         &self,

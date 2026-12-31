@@ -51,7 +51,8 @@ export async function place(exe) {
 
   /**
    * With files to open, and `{ region }` when it is not the one of Spain. `{ dialogs: true }` is for tests that answer the
-   * dialogs of Windows, which are not found where the app has a clipboard of its own: those tests must not copy or paste.
+   * dialogs of Windows, which are not found where the app has a clipboard of its own, or that press the keys of the
+   * browser, which do nothing there: those tests must not copy or paste.
    * `{ later }` are files that are opened from outside while it starts, as the Explorer does with several.
    */
   async function start(...given) {
@@ -86,21 +87,28 @@ export async function place(exe) {
     if (later.length) await pause(100);
     for (const one of later) await ask(`run ${one}`);
     let browser;
-    // By the clock, and not by the tries: one that nobody answers takes long.
-    const late = Date.now() + 60_000;
-    while (!browser?.contexts()[0]?.pages()[0]) {
-      browser ??= await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 5000 }).catch(() => undefined);
-      if (Date.now() > late) {
-        host.stdin.end();
-        assert.fail("the app did not start");
-      }
-      await pause(100);
-    }
-    const page = browser.contexts()[0].pages()[0];
-    page.setDefaultTimeout(8000);
     const errors = [];
-    page.on("pageerror", (error) => errors.push(String(error)));
-    await page.waitForSelector("[data-grid-host] canvas", { timeout: 20_000 });
+    const connect = async () => {
+      browser = undefined;
+      // By the clock, and not by the tries: one that nobody answers takes long.
+      const late = Date.now() + 60_000;
+      for (let i = 0; !browser?.contexts()[0]?.pages()[0]; i++) {
+        browser ??= await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 5000 }).catch(() => undefined);
+        if (Date.now() > late) {
+          host.stdin.end();
+          assert.fail("the app did not start");
+        }
+        await pause(100);
+        // Playwright does not notice a page that comes back from a crash.
+        if (i % 10 === 9) browser = void browser?.close().catch(() => {});
+      }
+      const page = browser.contexts()[0].pages()[0];
+      page.setDefaultTimeout(8000);
+      page.on("pageerror", (error) => errors.push(String(error)));
+      await page.waitForSelector("[data-grid-host] canvas", { timeout: 20_000 });
+      return page;
+    };
+    const page = await connect();
     // WebView2 loses the keys of the first moments.
     const heard = page.evaluate(() => new Promise((resolve) => window.addEventListener("keydown", () => resolve(true), { once: true })));
     await until(async () => {
@@ -124,7 +132,15 @@ export async function place(exe) {
       await until(async () => (await ask("window")) === "none", "the app is still open");
       await stop();
     };
-    return { pid, page, ask, stop, ended, errors, ...actions(page, ask) };
+    const window = (page) => ({ pid, page, ask, stop, ended, errors, ...actions(page, ask) });
+    /** The process of the page dies. Gives the one that comes in its place. */
+    const crash = async () => {
+      const devtools = await page.context().newCDPSession(page);
+      void devtools.send("Page.crash").catch(() => {});
+      await pause(1000);
+      return window(await connect());
+    };
+    return { ...window(page), crash };
   }
 
   const clean = () => rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});

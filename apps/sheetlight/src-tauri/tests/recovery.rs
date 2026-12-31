@@ -132,6 +132,36 @@ fn a_csv_comes_back_with_its_own_texts() {
 }
 
 #[test]
+fn a_page_that_starts_again_finds_what_the_last_one_had() {
+    let dir = scratch_dir("recover-page");
+    let copies = dir.join("recovery");
+    let path = dir.join("libro.xlsx");
+    std::fs::copy(corpus("06-tables.xlsx"), &path).unwrap();
+    let actor = Actor::start_with_recoveries(&copies);
+    let book = actor.open(&path).unwrap();
+    let sheet = book.sheets[0].id;
+    actor.set(book.doc, sheet, 40, 0, "antes");
+    copy(&actor, book.doc);
+    // Since its last copy, and in one that never had any.
+    actor.set(book.doc, sheet, 41, 0, "después");
+    let new = actor.new_document();
+    actor.set(new.doc, new.sheets[0].id, 0, 0, "nuevo");
+    actor.new_document();
+
+    actor.abandon();
+    let list = found(&actor);
+    assert_eq!(list.len(), 2, "the one without changes has nothing to offer");
+    assert!(actor.call(move |s| s.document_info(book.doc)).is_err(), "nobody has it");
+    let of = |path: Option<&str>| list.iter().find(|r| r.path.as_deref() == path).unwrap().key.clone();
+    let back = recover(&actor, &of(path.to_str())).unwrap();
+    assert_eq!((back.path.as_deref(), back.dirty), (path.to_str(), true));
+    let text = |row| actor.cell(back.doc, back.sheets[0].id, row, 0).input;
+    assert_eq!((text(40).as_str(), text(41).as_str()), ("antes", "después"));
+    let untitled = recover(&actor, &of(None)).unwrap();
+    assert_eq!(actor.cell(untitled.doc, untitled.sheets[0].id, 0, 0).input, "nuevo");
+}
+
+#[test]
 fn copies_are_made_when_the_engine_rests() {
     let dir = scratch_dir("recover-alone");
     let copies = dir.join("recovery");

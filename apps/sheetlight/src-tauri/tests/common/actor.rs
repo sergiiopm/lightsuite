@@ -69,6 +69,11 @@ impl Actor {
         block_on(self.engine.call(f))
     }
 
+    /// The page starts again, and nobody has the documents.
+    pub fn abandon(&self) {
+        self.engine.abandon();
+    }
+
     /// Drains the recorded events.
     pub fn take_events(&self) -> Vec<EngineEvent> {
         std::mem::take(&mut *self.events.lock().unwrap())

@@ -187,6 +187,16 @@ impl EngineState {
         Ok(())
     }
 
+    /// Copies of everything that has changed since its last one.
+    pub(super) fn copy_all(&mut self) {
+        let changed: Vec<_> = self.docs.values().filter(|d| d.copies.changed.is_some() && !d.is_loading()).map(|d| d.id).collect();
+        for id in changed {
+            if let Err(error) = self.copy_document(id) {
+                eprintln!("[engine] recovery copy: {}", error.message);
+            }
+        }
+    }
+
     /// The document is in its file, or nobody wants it.
     pub(super) fn drop_copy(&mut self, id: DocumentId) {
         let Some(doc) = self.docs.get_mut(&id) else { return };
