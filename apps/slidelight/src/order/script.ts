@@ -24,7 +24,7 @@ export function installGrip(deck: Deck): void {
     const block = (event.target as Element).closest<HTMLElement>(".blk");
     if (!block) return hide();
     const inMargin = event.clientX < block.getBoundingClientRect().left + MARGIN;
-    const parts = [...block.querySelectorAll<HTMLElement>(":scope > .ti, :scope > .li, :scope > .pic")];
+    const parts = [...block.querySelectorAll<HTMLElement>(":scope > .ti, :scope > .li:not(.nil), :scope > .pic")];
     const found = parts.find((part) => { const { top, bottom } = part.getBoundingClientRect(); return event.clientY >= top && event.clientY < bottom; });
     // On the title the number is what is read, until the hand goes to it.
     if (!found || (found.matches(".ti") && !inMargin)) return hide();
@@ -59,7 +59,7 @@ export function installGrip(deck: Deck): void {
         const ids = script.linesWith(node.line!);
         const gaps: Gap[] = [];
         page.querySelectorAll<HTMLElement>(".blk").forEach((block) => {
-          const items = [...block.querySelectorAll<HTMLElement>(":scope > .li, :scope > .pic")];
+          const items = [...block.querySelectorAll<HTMLElement>(":scope > .li:not(.nil), :scope > .pic")];
           const own = script.nodeOf(block.querySelector(".ti")!)!.slide;
           const title = spanIn(page, block.querySelector(".ti")!)[1];
           items.forEach((item) => { const { line } = script.nodeOf(item)!; gaps.push({ y: spanIn(page, item)[0], left: MARGIN, go: () => script.moveLines(ids, own, line!) }); });

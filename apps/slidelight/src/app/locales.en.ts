@@ -17,7 +17,7 @@ export const app: typeof es.app = {
   slideName: "Slide {at}", untitled: "Untitled",
 };
 export const script: typeof es.script = {
-  label: "Script", title: "Title", note: "Speaker notes", full: "It is too much text for one slide. Remove some or split it in two.",
+  label: "Script", title: "Title", text: "Text", note: "Speaker notes", full: "It is too much text for one slide. Remove some or split it in two.",
   picture: "Picture", chart: "Chart", table: "Table", shape: "Shape", group: "Group", object: "Object",
 };
 export const stage: typeof es.stage = {

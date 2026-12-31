@@ -17,7 +17,7 @@ import { header, headersOf } from "~/order/sections";
 import { installGrip } from "~/order/script";
 import { ScriptEditor } from "~/script/editor";
 import { learnLooks } from "~/script/looks";
-import { written } from "~/script/schema";
+import { saysSame, written } from "~/script/schema";
 import { copied, copy, pasteShapes } from "~/stage/clipboard";
 import { bringFonts, isTooMuch, measure, prepare } from "~/stage/drawing";
 import type { CellPlace } from "~/stage/cells";
@@ -265,8 +265,11 @@ export class Deck {
         // What was typed since the last text sent is newer than this answer.
         const newer = new Set<number>();
         const { doc } = this.script.view.state;
-        const had = new Set(this.sent?.children);
-        doc.forEach((node) => { if (!had.has(node)) newer.add(node.attrs.id as number); });
+        const had = new Map(this.sent?.children.map((node) => [node.attrs.id as number, node]));
+        doc.forEach((node) => {
+          const id = node.attrs.id as number;
+          if (!had.has(id) || !saysSame(had.get(id)!, node)) newer.add(id);
+        });
         this.script.take(changed.order, changed.slides, changed.caret, (id) => newer.has(id));
         if (!newer.size) this.sent = this.script.view.state.doc;
         // What waits to be sent was written over the text before this answer.
@@ -317,11 +320,15 @@ export class Deck {
     const { doc } = step;
     const old = this.sent;
     const known = new Map(old?.children.map((node) => [node.attrs.id as number, node]));
-    const slides = doc.children.filter((node) => known.get(node.attrs.id as number) !== node).map(written);
+    const touched = doc.children.filter((node) => known.get(node.attrs.id as number) !== node);
     const order = doc.children.map((node) => node.attrs.id as number);
     const sameOrder = old?.childCount === order.length && old.children.every((node, index) => node.attrs.id === order[index]);
     this.sent = doc;
-    if (!slides.length && sameOrder) return;
+    if (!touched.length && sameOrder) return;
+    const slides = touched.filter((node) => {
+      const before = known.get(node.attrs.id as number);
+      return !before || !saysSame(before, node);
+    }).map(written);
     try {
       this.take(await backend.edit(this.id, { type: "script", slides, ...(!sameOrder && { order }) }, step.joins, step.caret, this.steps[0]?.caret ?? this.script!.caret()), false);
     } catch (error) {

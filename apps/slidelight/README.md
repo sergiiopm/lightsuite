@@ -31,7 +31,6 @@ A deck written here is one text, the script, and its slides compose themselves f
 - Comments cannot be written or answered.
 - Several slides can be copied, moved and deleted together. Duplicating and hiding is one by one.
 - Slides of a strict Open XML file cannot be pasted in a normal one, or the other way round.
-- In a new presentation, a click just below the title writes in the notes of who presents, and not on the slide. `Enter` after the title writes the text of the slide.
 - Links can be added and changed in the script only. Those of a deck made in PowerPoint work, and cannot be edited.
 - Slides that are pasted with the look of the new presentation can lose the design of a cover, or leave white text on white. "Keep the original look", right after pasting, gives it back.
 - When slides are copied, links to other slides that were not copied are lost. A notice names them.

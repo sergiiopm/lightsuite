@@ -60,11 +60,12 @@ function canvas(t) {
     async open(name) {
       const file = p.file(`own-${name}`);
       await copyFile(path.join(decks, name), file);
+      const old = await page.evaluateHandle(() => document.querySelector(".live .slide"));
       await t.press("Control+o");
       await t.answer(file);
       await until(async () => (await t.tabs()).includes(`*own-${name.replace(".pptx", "")}`), "not open");
-      await page.waitForSelector(".live .slide");
-      await until(() => live((root) => root.querySelectorAll(".s").length > 0), "not drawn");
+      // The tab comes before its slide.
+      await until(() => page.evaluate((before) => { const now = document.querySelector(".live .slide"); return now !== before && now?.shadowRoot.querySelector(".s") != null; }, old), "not drawn");
       // Said once, when it is opened and not when its tab comes back.
       if (name === "03-drawing.pptx" && !told) {
         told = true;

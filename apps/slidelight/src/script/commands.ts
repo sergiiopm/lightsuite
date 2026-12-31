@@ -4,7 +4,7 @@ import { Fragment, type Node, type ResolvedPos } from "prosemirror-model";
 import { AllSelection, NodeSelection, Selection, TextSelection, type Command, type EditorState, type Transaction } from "prosemirror-state";
 import type { ListKind, Run } from "~/app/model";
 import { parseText, type Pasted, type PlainLine, type PlainSlide } from "./paste";
-import { inline, isItem, lineNode, newLineId, noteNode, pictureNode, schema } from "./schema";
+import { inline, isItem, itemsIn, lineNode, newLineId, noteNode, pictureNode, schema, spareIn } from "./schema";
 
 const { slide, title, line, picture, note, br } = schema.nodes;
 
@@ -27,11 +27,17 @@ const upTo = (tr: Transaction, pos: number) => tr.setSelection(Selection.near(tr
 /** The picture that is selected. */
 export const pictureIn = ({ selection }: EditorState): { node: Node; pos: number } | null =>
   selection instanceof NodeSelection && selection.node.type === picture ? { node: selection.node, pos: selection.from } : null;
-const isBare = (node: Node): boolean => {
+export const isBare = (node: Node): boolean => {
   let bare = true;
   node.descendants((child) => { if (child.isInline || child.type === picture) bare = false; });
   return bare;
 };
+/** The slide that ends at a place outside any text, as the blank below them all. */
+export function endingAt($pos: ResolvedPos): Omit<Place, "index"> | null {
+  if (!$pos.depth) return $pos.nodeBefore && { node: $pos.nodeBefore, pos: $pos.pos - $pos.nodeBefore.nodeSize };
+  return $pos.depth === 1 && !$pos.nodeAfter ? { node: $pos.parent, pos: $pos.before() } : null;
+}
+export const notesOf = ({ node, pos }: Omit<Place, "index">): { note: Node; at: number } => ({ note: node.lastChild!, at: pos + node.nodeSize - 1 - node.lastChild!.nodeSize });
 /** New slides get their number later, see `editor.ts`. */
 const fresh = (lines: Node[] = [], notes = "") => slide.create({ id: 0 }, [title.create(), ...lines, noteNode(notes)]);
 
@@ -53,7 +59,8 @@ export function removed(state: EditorState): Transaction {
   const [head, rest] = [$from.parent.content.cut(0, $from.parentOffset), $to.parent.content.cut($to.parentOffset)];
   const [top, low] = [slideAt($from), slideAt($to)];
   const above = top.node.children.slice(0, $from.index(1));
-  const below = low.node.children.slice($to.index(1) + 1);
+  const spare = spareIn(low.node);
+  const below = low.node.children.slice($to.index(1) + 1).filter((node) => node !== spare);
   const from = $from.parent;
   const to = $to.parent;
   let slides: Node[];
@@ -133,7 +140,9 @@ export const enter: Command = (state, dispatch) => {
     const rest = parent.content.cut($from.parentOffset);
     tr.delete($from.pos, $from.end());
     const at = $from.after(2) - rest.size;
-    dispatch(goesOn(caret(tr.insert(at, line.create({ id: newLineId() }, rest)), at + 1), parent));
+    if (!spareIn(node)) tr.insert(at, line.create({ id: newLineId() }, rest));
+    else if (rest.size) tr.insert(at + 1, rest);
+    dispatch(goesOn(caret(tr, at + 1), parent));
     return true;
   }
   if ($from.parentOffset === 0) {
@@ -170,11 +179,12 @@ function joinUp(state: EditorState, index: number, dispatch?: (tr: Transaction) 
   }
   const lines: Node[] = [];
   if (below.firstChild!.content.size) lines.push(line.create({ id: newLineId() }, below.firstChild!.content));
-  below.forEach((child) => { if (isItem(child)) lines.push(child); });
+  lines.push(...itemsIn(below));
   const notes = [above.lastChild!.textContent, below.lastChild!.textContent].filter(Boolean).join("\n");
-  const whole = slide.create(above.attrs, [above.firstChild!, ...above.children.filter(isItem), ...lines, noteNode(notes)]);
+  const whole = slide.create(above.attrs, [above.firstChild!, ...itemsIn(above), ...lines, noteNode(notes)]);
+  const at = noteAt - (spareIn(above)?.nodeSize ?? 0);
   tr.replaceWith(pos - above.nodeSize, pos + below.nodeSize, whole);
-  dispatch?.(lines.length && below.firstChild!.content.size ? caret(tr, noteAt + 1) : upTo(tr, noteAt));
+  dispatch?.(lines.length && below.firstChild!.content.size ? caret(tr, at + 1) : upTo(tr, at));
   return true;
 }
 
@@ -192,6 +202,11 @@ export const backspace: Command = (state, dispatch) => {
   }
   if (parent.attrs.list !== "none") {
     dispatch?.(state.tr.setNodeMarkup(before, undefined, { ...parent.attrs, list: "none", level: 0 }));
+    return true;
+  }
+  if (parent === spareIn($from.node(1))) {
+    // There is nothing to take, and the place stays.
+    dispatch?.(upTo(state.tr, before));
     return true;
   }
   const above = state.doc.resolve(before).nodeBefore!;
@@ -219,7 +234,7 @@ export const del: Command = (state, dispatch) => {
   if (!empty) return remove(state, dispatch);
   const { parent } = $from;
   if ($from.parentOffset < parent.content.size) return false;
-  const next = parent.type === note ? null : state.doc.resolve($from.after(2)).nodeAfter;
+  const next = parent.type === note || (parent.type === title && spareIn($from.node(1))) ? null : state.doc.resolve($from.after(2)).nodeAfter;
   if (next?.type === picture) {
     dispatch?.(state.tr.setSelection(NodeSelection.create(state.doc, $from.after(2))).scrollIntoView());
     return true;
@@ -236,7 +251,8 @@ export const del: Command = (state, dispatch) => {
     // The caret does not move. The notes went down with the lines that came in.
     const joined = tr.doc.child($from.index(0));
     const at = parent.type === note ? $from.before(1) + joined.nodeSize - 1 - joined.lastChild!.nodeSize + 1 + $from.parentOffset : $from.pos;
-    dispatch(caret(tr, at));
+    // A picture may have come to the place where one was going to write.
+    dispatch(tr.setSelection(Selection.near(tr.doc.resolve(at))).scrollIntoView());
   }));
 };
 
@@ -429,7 +445,8 @@ export function paste(state: EditorState, { slides, joins: [joinsTop, joinsLow] 
   if (parent.type === title) children.push(title.create(null, joinsFirst ? before.append(start()) : before.size || !lines.length || isRow(lines[0]) ? before : start()));
   else if (before.size) children.push(line.create(parent.attrs, joinsFirst ? before.append(start()) : before));
   children.push(...lines.map(asLine));
-  const below = node.children.slice(at + 1).filter(isItem);
+  const spare = spareIn(node);
+  const below = node.children.slice(at + 1).filter((child) => isItem(child) && child !== spare);
   const own = node.lastChild!.textContent;
   // The text after the caret takes its notes with it, when it goes on with what comes in.
   const goes = joinsLow && others.length > 0;

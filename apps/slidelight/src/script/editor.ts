@@ -7,13 +7,11 @@ import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
 import { t } from "@/app/i18n";
 import type { PictureInfo, Section, SlideInfo, TextAt, Thing } from "~/app/model";
 import { ICONS, type GlyphName } from "~/shell/icons";
-import { addressIn, APART, backspace, breakLine, del, enter, isWide, linkFromTyping, listFromTyping, newSlide, paste, pictureIn, removed, setLink, shiftLevel, slideAt, startOf, tab, typed } from "./commands";
+import { addressIn, APART, backspace, breakLine, del, endingAt, enter, isBare, isWide, linkFromTyping, listFromTyping, newSlide, notesOf, paste, pictureIn, removed, setLink, shiftLevel, slideAt, startOf, tab, typed } from "./commands";
 import { clipOf, deckOf, readHtml, readOwn } from "./html";
 import { parseText, toText, type Pasted, type PlainLine } from "./paste";
-import { isItem, newLineId, runsOf, schema, slideNode, written } from "./schema";
-
-/** Set on changes that come from the engine, which already has them. */
-export const FROM_ENGINE = "engine";
+import { isItem, itemsIn, lineNode, newLineId, runsOf, schema, slideNode, spareIn, written } from "./schema";
+import { FROM_ENGINE, SPARE, spareLine } from "./spare";
 
 export interface ScriptHost {
   slide(id: number): SlideInfo | undefined;
@@ -44,6 +42,9 @@ export interface ScriptHost {
   /** Shapes from a slide. False when it is something else. */
   pasteShapes(html: string): boolean;
 }
+
+/** How long and how far a second click can be from the first one. */
+const [TWICE, NEAR] = [500, 4];
 
 /** Some letters of a text of a slide, as the engine tells them. */
 export interface Spot { slide: number; text: TextAt; from: number; to: number }
@@ -106,7 +107,8 @@ class PictureView {
   }
 }
 
-const looks = new PluginKey<DecorationSet>("looks");
+interface Looks { set: DecorationSet; /** The slide that shows where to write. */ open: number }
+const looks = new PluginKey<Looks>("looks");
 export function glyph(name: GlyphName): SVGSVGElement {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 20 20");
@@ -149,9 +151,11 @@ function tooMuch(): HTMLElement {
   return text;
 }
 
-function decorate(host: ScriptHost, state: EditorState, away: ReadonlySet<string>): DecorationSet {
+/** `before`: the slide that was open, while nothing may move. */
+function decorate(host: ScriptHost, state: EditorState, away: ReadonlySet<string>, before?: number): Looks {
   const found: Decoration[] = [];
-  const current = slideAt(state.selection.$head).pos;
+  const { pos: current, node: { attrs } } = slideAt(state.selection.$head);
+  const open = before ?? attrs.id as number;
   state.doc.forEach((node, pos) => {
     const id = node.attrs.id as number;
     const isCurrent = pos === current;
@@ -160,16 +164,19 @@ function decorate(host: ScriptHost, state: EditorState, away: ReadonlySet<string
     if (away.has(`s${id}`)) found.push(Decoration.node(pos, pos + node.nodeSize, { class: "away" }));
     if (away.size) node.forEach((child, offset) => { if (away.has(`l${child.attrs.id}`)) found.push(Decoration.node(pos + 1 + offset, pos + 1 + offset + child.nodeSize, { class: "away" })); });
     const hidden = host.slide(id)?.hidden;
-    if (isCurrent || full || hidden) found.push(Decoration.node(pos, pos + node.nodeSize, { class: `${isCurrent ? "cur" : ""}${full ? " over" : ""}${hidden ? " skip" : ""}` }));
+    const names = [isCurrent && "cur", id === open && "open", full && "over", hidden && "skip"].filter(Boolean).join(" ");
+    if (names) found.push(Decoration.node(pos, pos + node.nodeSize, { class: names }));
     const head = node.firstChild!;
-    if (!head.content.size) found.push(Decoration.node(pos + 1, pos + 1 + head.nodeSize, { class: "nil" }));
+    const textAt = pos + 1 + head.nodeSize;
+    if (!head.content.size) found.push(Decoration.node(pos + 1, textAt, { class: "nil" }));
+    const spare = spareIn(node);
+    if (spare) found.push(Decoration.node(textAt, textAt + spare.nodeSize, { class: "nil" }));
     node.forEach((child, offset) => {
       if (child.type !== schema.nodes.picture) return;
       const shown = infoOf(host, child);
       found.push(Decoration.node(pos + 1 + offset, pos + 2 + offset, { "data-shown": shown ? `${shown.part} ${shown.alt}` : "" }));
     });
-    const note = node.lastChild!;
-    const noteAt = pos + node.nodeSize - 1 - note.nodeSize;
+    const { note, at: noteAt } = notesOf({ node, pos });
     if (!note.content.size) found.push(Decoration.node(noteAt, noteAt + note.nodeSize, { class: "nil" }));
     if (full) found.push(Decoration.widget(pos + node.nodeSize - 1, tooMuch, { side: 1, ignoreSelection: true, key: `full-${id}` }));
     const info = host.slide(id);
@@ -177,15 +184,15 @@ function decorate(host: ScriptHost, state: EditorState, away: ReadonlySet<string
       found.push(Decoration.widget(noteAt, () => thingsOf(host, info), { side: -1, ignoreSelection: true, key: `things-${id}-${info.things.map((thing) => `${thing.id}.${thing.nth}.${thing.name}`).join()}` }));
     }
   });
-  return DecorationSet.create(state.doc, found);
+  return { set: DecorationSet.create(state.doc, found), open };
 }
-const looksPlugin = (host: ScriptHost, away: () => ReadonlySet<string>) => new Plugin<DecorationSet>({
+const looksPlugin = (host: ScriptHost, away: () => ReadonlySet<string>, held: () => boolean) => new Plugin<Looks>({
   key: looks,
   state: {
     init: (_config, state) => decorate(host, state, away()),
-    apply: (transaction, old, _before, state) => (transaction.docChanged || transaction.selectionSet || transaction.getMeta(looks) ? decorate(host, state, away()) : old),
+    apply: (transaction, old, _before, state) => (transaction.docChanged || transaction.selectionSet || transaction.getMeta(looks) ? decorate(host, state, away(), held() ? old.open : undefined) : old),
   },
-  props: { decorations: (state) => looks.getState(state) },
+  props: { decorations: (state) => looks.getState(state)?.set },
 });
 
 /** What ends a word may end an address. */
@@ -271,7 +278,13 @@ export class ScriptEditor {
     this.element.className = "script-page";
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const editor = this;
-    const state = EditorState.create({ doc: schema.node("doc", null, slides.map(slideNode)), plugins: [numbers(host), looksPlugin(host, () => this.away)] });
+    const held = () => this.held !== null;
+    const state = EditorState.create({ doc: schema.node("doc", null, slides.map(slideNode)), plugins: [numbers(host), spareLine(held), looksPlugin(host, () => this.away, held)] });
+    const ready = (view: EditorView) => {
+      look(view);
+      this.held?.abort();
+      return false;
+    };
     this.view = new EditorView(this.element, {
       state: state.apply(state.tr.setSelection(TextSelection.create(state.doc, 2))),
       attributes: { class: "text", role: "textbox", "aria-multiline": "true", "aria-label": t("script.label") },
@@ -286,10 +299,26 @@ export class ScriptEditor {
           return { dom, ignoreMutation: ({ type }) => type === "attributes" };
         },
       },
-      handleClick: (_view, _pos, event) => {
+      // A click below the texts goes on with the slide, and only with its notes when they say something.
+      createSelectionBetween: (_view, $anchor, $head) => {
+        const slide = $anchor.pos === $head.pos ? endingAt($head) : null;
+        if (!slide || notesOf(slide).note.content.size) return null;
+        return isBare(slide.node) ? TextSelection.create($head.doc, slide.pos + 2) : Selection.near($head.doc.resolve(notesOf(slide).at), -1);
+      },
+      handleClick: (view, pos, event) => {
         const link = event.ctrlKey && event.button === 0 ? (event.target as Element).closest<HTMLElement>(".link") : null;
-        if (link) host.follow(link.dataset.href!);
-        return link !== null;
+        if (link) {
+          host.follow(link.dataset.href!);
+          return true;
+        }
+        // A slide that only has a title and was not open has no line to go on with yet.
+        const slide = endingAt(view.state.doc.resolve(pos));
+        if (!slide || notesOf(slide).note.content.size || isBare(slide.node) || slide.node.children.some(isItem)) return false;
+        const { at } = notesOf(slide);
+        const tr = view.state.tr.insert(at, lineNode([]));
+        view.dispatch(tr.setSelection(TextSelection.create(tr.doc, at + 1)).setMeta(SPARE, true));
+        this.held?.abort();
+        return true;
       },
       handleKeyDown: onKey,
       handleDoubleClickOn: (_view, _pos, node) => {
@@ -315,16 +344,17 @@ export class ScriptEditor {
         return true;
       },
       handleDOMEvents: {
-        keydown: look, cut: look, copy: look, paste: look,
+        mousedown: (_view, event) => this.hold(event),
+        keydown: ready, cut: ready, copy: ready, paste: ready,
         beforeinput: (view, event) => {
-          look(view);
+          ready(view);
           const done = onInput(view, event);
           if (done) event.preventDefault();
           return done;
         },
         // The letters that are being put together need a place of their own before the browser starts.
         compositionstart: (view) => {
-          look(view);
+          ready(view);
           if (isWide(view.state) || pictureIn(view.state)) view.dispatch(typed(view.state, ""));
           return false;
         },
@@ -358,7 +388,7 @@ export class ScriptEditor {
         if (transaction.getMeta("uiEvent") === "cut" && isWide(before)) transaction = removed(before).setMeta("uiEvent", "cut");
         const { state: next, transactions } = before.applyTransaction(transaction);
         this.view.updateState(next);
-        if (transactions.some((item) => item.docChanged) && !transaction.getMeta(FROM_ENGINE)) host.changed(transaction, before);
+        if (transactions.some((item) => item.docChanged && !item.getMeta(SPARE)) && !transaction.getMeta(FROM_ENGINE)) host.changed(transaction, before);
         if (transaction.selectionSet || transaction.docChanged) host.moved();
       },
     });
@@ -368,6 +398,28 @@ export class ScriptEditor {
       if (size && width * height && size !== width * height) this.view.dispatch(this.view.state.tr.scrollIntoView().setMeta(FROM_ENGINE, true));
       size = width * height;
     }).observe(this.element);
+  }
+
+  private held: AbortController | null = null;
+  /**
+   * Opening a slide shows its empty places and hides those of the one before, which moves the text. Under a
+   * button that is down a hand that trembles would select what comes to it, and the second click of a double
+   * one would go to another word. So it waits for the hand to go away, for a key, or for half a second.
+   */
+  private hold({ clientX, clientY }: MouseEvent): false {
+    this.held?.abort("again");
+    const held = this.held = new AbortController();
+    const { signal } = held;
+    let timer = 0;
+    window.addEventListener("mouseup", () => { timer = window.setTimeout(() => held.abort(), TWICE); }, { signal });
+    window.addEventListener("pointermove", ({ buttons, clientX: x, clientY: y }) => { if (!buttons && Math.hypot(x - clientX, y - clientY) > NEAR) held.abort(); }, { signal });
+    signal.addEventListener("abort", () => {
+      clearTimeout(timer);
+      if (signal.reason === "again") return;
+      this.held = null;
+      this.redraw();
+    });
+    return false;
   }
 
   /** What is on the clipboard goes in where the caret is. */
@@ -479,7 +531,7 @@ export class ScriptEditor {
     const { doc } = this.view.state;
     const [from, to] = this.reach ?? [0, 0];
     const all: number[] = [];
-    if (to) doc.nodesBetween(from, to, (node) => { if (isItem(node)) all.push(node.attrs.id as number); return node.type === schema.nodes.slide; });
+    if (to) doc.nodesBetween(from, to, (node, _pos, parent) => { if (isItem(node) && node !== spareIn(parent!)) all.push(node.attrs.id as number); return node.type === schema.nodes.slide; });
     if (all.length > 1 && all.includes(id)) return all;
     const items = doc.children.map((node) => node.children.filter(isItem)).find((list) => list.some((node) => node.attrs.id === id)) ?? [];
     const at = items.findIndex((node) => node.attrs.id === id);
@@ -524,7 +576,8 @@ export class ScriptEditor {
     this.rebuild(this.view.state.doc.children.map((node) => {
       const own = node.attrs.id === slide;
       if (!own && !node.children.some(isOne)) return node;
-      const rest = node.children.filter((child) => !isOne(child));
+      const spare = own ? spareIn(node) : null;
+      const rest = node.children.filter((child) => !isOne(child) && child !== spare);
       if (own) rest.splice(before === null ? rest.length - 1 : rest.findIndex((child) => isItem(child) && child.attrs.id === before), 0, ...moved);
       const fresh = node.copy(Fragment.from(rest));
       return fresh.eq(node) ? node : fresh;
@@ -534,7 +587,7 @@ export class ScriptEditor {
   stepLines(by: 1 | -1): boolean {
     const { doc, selection } = this.view.state;
     const all: number[] = [];
-    doc.nodesBetween(selection.from, Math.max(selection.to, selection.from + 1), (node) => { if (isItem(node)) all.push(node.attrs.id as number); return node.type === schema.nodes.slide; });
+    doc.nodesBetween(selection.from, Math.max(selection.to, selection.from + 1), (node, _pos, parent) => { if (isItem(node) && node !== spareIn(parent!)) all.push(node.attrs.id as number); return node.type === schema.nodes.slide; });
     if (!all.length) return false;
     const ids = all.length === 1 ? this.linesWith(all[0]) : all;
     const places = doc.children.flatMap((node) => [...node.children.filter(isItem).map((child) => ({ slide: node.attrs.id as number, line: child.attrs.id as number | null })), { slide: node.attrs.id as number, line: null }]);
@@ -674,16 +727,19 @@ export class ScriptEditor {
     const { state } = this.view;
     const news = new Map(slides.map((slide) => [slide.id, slide]));
     const have = new Map<number, Node>(state.doc.children.map((node) => [node.attrs.id as number, node]));
+    const before = caret ?? this.caret();
+    const spare = lineAt(before);
     const next = order.map((id) => {
       const old = have.get(id);
       const info = news.get(id);
       if (!info || (old && keep(id))) return old ?? slideNode(info ?? { id, title: [], lines: [], notes: "" });
       const fresh = slideNode(info);
-      return old && slideNode(written(old)).eq(fresh) ? old : fresh;
+      if (old && slideNode(written(old)).eq(fresh)) return old;
+      // The line of the caret has nothing left, and one goes on writing there.
+      return spare?.slide === id && !info.lines.length ? fresh.copy(Fragment.from([fresh.firstChild!, lineNode([], "none", 0, spare.line), fresh.lastChild!])) : fresh;
     });
     const same = next.length === state.doc.childCount && next.every((node, index) => node === state.doc.child(index));
     if (same && !caret) return void this.redraw();
-    const before = caret ?? this.caret();
     if (!same) {
       // Only what differs is written again, so the page stays where it was.
       let start = 0;
@@ -714,11 +770,21 @@ export class ScriptEditor {
   }
 
   destroy(): void {
+    this.held?.abort("again");
     this.view.destroy();
     this.element.remove();
   }
 }
 const squeeze = (text: string) => text.replace(/[\s\u200b]+/g, "");
+/** The line where the caret was, from what `caret` wrote. */
+function lineAt(caret: string): { slide: number; line: number } | null {
+  try {
+    const [[slide, line]] = JSON.parse(caret) as [[number, number | string]];
+    return typeof line === "number" ? { slide, line } : null;
+  } catch {
+    return null;
+  }
+}
 
 function textOf(slice: Slice): string {
   const { content } = slice;
@@ -728,7 +794,7 @@ function textOf(slice: Slice): string {
     const notes = node.lastChild?.type === schema.nodes.note ? node.lastChild.textContent : "";
     return {
       title: head?.type === schema.nodes.title ? runsOf(head) : [], notes,
-      lines: node.children.filter((child) => child.type === schema.nodes.line).map((child) => ({ runs: runsOf(child), list: child.attrs.list, level: child.attrs.level })),
+      lines: itemsIn(node).filter((child) => child.type === schema.nodes.line).map((child) => ({ runs: runsOf(child), list: child.attrs.list, level: child.attrs.level })),
     };
   }));
 }

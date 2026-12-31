@@ -241,6 +241,8 @@ export function readOwn(html: string): Pasted {
         slide.lines.push({ text: say(runs), runs, list: (list ?? "none") as PlainLine["list"], level: Number(depth ?? 0) });
       }
     }
+    // Its only line was still to be written.
+    if (slide.lines.length === 1 && slide.lines[0].picture === undefined && !slide.lines[0].text) slide.lines = [];
     return slide;
   };
   const first = body.querySelector("[data-slidelight]")!;

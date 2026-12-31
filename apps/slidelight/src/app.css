@@ -54,10 +54,11 @@ body { user-select: none; }
 .li[data-list="number"][data-level="0"]::before { content: counter(n0) "."; } .li[data-list="number"][data-level="1"]::before { content: counter(n1) "."; }
 .li[data-list="number"][data-level="2"]::before { content: counter(n2) "."; } .li[data-list="number"][data-level="3"]::before { content: counter(n3) "."; } .li[data-list="number"][data-level="4"]::before { content: counter(n4) "."; }
 .no { font: 500 13.5px/1.5 var(--ui); color: var(--ink-2); margin-top: 8px !important; padding-left: 14px; border-left: 1px solid var(--rule); white-space: pre-wrap; }
-.nil::before { position: absolute; color: var(--ink-3); pointer-events: none; }
+.nil:not(.li)::before, .li.nil::after { position: absolute; color: var(--ink-3); pointer-events: none; }
 .ti.nil::before { content: var(--say-title); }
+.li.nil::after { content: var(--say-text); top: 2px; }
 .no.nil::before { content: var(--say-note); }
-.blk:not(.cur) > .no.nil { display: none; }
+.blk:not(.open) > :is(.li, .no).nil { display: none; }
 .full { position: sticky !important; bottom: 0; margin-top: 8px !important; padding: 8px 0 8px 11px; border-left: 3px solid var(--ink); background: var(--paper); font: 500 12.5px/1.5 var(--ui); user-select: none; cursor: default; }
 .things { display: flex; flex-wrap: wrap; gap: 2px 4px; margin: 4px 0 0 -7px !important; user-select: none; }
 .things button {

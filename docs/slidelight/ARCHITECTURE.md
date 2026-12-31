@@ -67,6 +67,11 @@ still being measured (`Deck.during`). Saving, closing and undoing wait for it.
 - Undo answers with the slides whose parts changed; the page replaces those in the script.
 - The page keeps `steps`: the text after each thing that is undone by itself. Each goes as its own edit, so undoing at once
   after typing is the same as doing it later.
+- The open slide always has a line below its title (`script/spare.ts`), empty until someone writes in it. It comes and goes
+  with the caret, and the engine never gets it. So whether a slide changed is asked of what it says (`saysSame`), not of its nodes.
+- ProseMirror decides by itself where the mouse puts the caret. A place outside any text is the end of a slide, and the text
+  nearest to it is the note, so `createSelectionBetween` chooses another. The empty places of a slide come and go when the hand
+  is done (`hold` in the editor), because a text that moves under it would be selected, or take the second click of a double one.
 - Before a key that uses the selection, the page asks the browser for it (`look` in the editor, a `selectionchange` in
   `shell/keys.ts`), because it says it late. Keys held meanwhile come back as events that are not of the browser, and the
   editor does by itself (`byHand`) what the browser would have done.

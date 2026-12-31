@@ -1,8 +1,9 @@
 import { AllSelection, EditorState, NodeSelection, Selection, TextSelection, type Command, type Transaction } from "prosemirror-state";
 import { describe, expect, test } from "vitest";
-import { backspace, bold, breakLine, del, deleteSlide, enter, listFromTyping, newSlide, paste, pasteText, shiftLevel, tab, toggleList, typed } from "~/script/commands";
+import { backspace, bold, breakLine, del, deleteSlide, enter, isWide, listFromTyping, newSlide, paste, pasteText, shiftLevel, tab, toggleList, typed } from "~/script/commands";
 import { parseText, toText } from "~/script/paste";
-import { newLineId, noteNode, pictureNode, runsOf, schema, slideNode, written } from "~/script/schema";
+import { newLineId, noteNode, pictureNode, runsOf, saysSame, schema, slideNode, spareIn, written } from "~/script/schema";
+import { FROM_ENGINE, spareLine } from "~/script/spare";
 
 /** "|" is the caret, "§" separates slides, and lines go one below another. "> " is the note, "#" a picture and "#|" one selected. */
 function script(source: string): EditorState {
@@ -99,6 +100,17 @@ describe("keys of the script", () => {
     ["tab separates cells", "One\na|", "One\na\t|", [tab]],
     ["and goes in a level in a list", "One\n- a|", "One\n- a|", [tab]],
     ["but not in a title", "One|", "One|", [tab]],
+    ["enter goes to the line that waits below the title", "One|\n", "One\n|", [enter]],
+    ["with the rest of the title", "One| more\n", "One\n| more", [enter]],
+    ["and twice makes a slide all the same", "One|\n§Two", "One§|§Two", [enter, enter]],
+    ["backspace goes back from it to the title", "One\n|", "One|\n", [backspace]],
+    ["after taking the list away", "One\n- |", "One|\n", [backspace, backspace]],
+    ["delete brings the slide below to it", "One\n|§Two\nb", "One\n|Two\nb", [del]],
+    ["also from the title", "One|\n§Two\nb", "One|\nTwo\nb", [del]],
+    ["and from the notes", "One\n\n> n|§Two\nb", "One\nTwo\nb\n> n|", [del]],
+    ["or its picture", "One\n|§\n#\na", "One\n#\n|a", [del]],
+    ["it goes away when slides join", "One\na§|Two\n", "One\na\n|Two", [backspace]],
+    ["and when what is selected joins them", "One\na|b§T|wo\n", "One\na|wo", [backspace]],
   ])("%s", (_name, before, expected, commands) => expect(say(after(script(before), ...commands))).toBe(expected));
 
   test("a slide selected from its start is the one that goes", () => {
@@ -111,7 +123,7 @@ describe("keys of the script", () => {
     expect(say(after(state.apply(state.tr.setSelection(new AllSelection(state.doc))), backspace))).toBe("|");
     expect(say(after(state.apply(state.tr.setSelection(new AllSelection(state.doc))), type("x")))).toBe("x|");
   });
-  test("no key loses a letter that was not selected, wherever it is", () => {
+  test.each([["", []], [", with the line that waits", [spareLine()]]])("no key loses a letter that was not selected, wherever it is%s", (_name, plugins) => {
     // The same numbers in every run.
     let seed = 7;
     const dice = (sides: number) => { seed = (seed * 48271) % 2147483647; return seed % sides; };
@@ -119,11 +131,17 @@ describe("keys of the script", () => {
     const sorted = (text: string) => [...text.replace(/[\s>-]/g, "")].sort().join("");
     const keys: Command[] = [enter, backspace, del, breakLine, tab, newSlide, toggleList("bullet"), shiftLevel(-1), bold];
     let state = script("One|\na\n- bc\n#\n> n§Two§\n#\n#\nde\n> m\n> o§\n- x");
+    state = EditorState.create({ doc: state.doc, selection: state.selection, plugins });
     for (let step = 0; step < 6000; step += 1) {
       const spots = [dice(state.doc.content.size + 1), dice(state.doc.content.size + 1)].sort((a, b) => a - b);
       const [from, to] = spots.map((pos) => state.doc.resolve(pos));
-      const selection = dice(3) ? Selection.near(from, dice(2) ? 1 : -1) : TextSelection.between(from, to);
-      state = state.apply(state.tr.setSelection(selection));
+      state = state.apply(state.tr.setSelection(dice(3) ? Selection.near(from, dice(2) ? 1 : -1) : TextSelection.between(from, to)));
+      // That line may have come before it.
+      const { selection } = state;
+      if (plugins.length && !isWide(state)) state.doc.forEach((node, _pos, index) => {
+        if (index === selection.$head.index(0)) expect(node.childCount, `step ${step}`).toBeGreaterThan(2);
+        else expect(spareIn(node), `step ${step}`).toBeNull();
+      });
       const text = letters(state);
       const isPicture = selection instanceof NodeSelection;
       const [start, end] = isPicture ? [selection.to, selection.to] : [selection.from, selection.to];
@@ -204,6 +222,8 @@ describe("text from outside", () => {
     ["a table alone has no title", "|", "a\tb\nc\td", "\na\tb\nc\td|"],
     ["and goes below the one there is", "One|", "a\tb", "One\na\tb|"],
     ["in a note", "One\n> n|", "a\n\nb\n", "One\n> na\n> \n> b|"],
+    ["over the line that waits", "One\n|", "a\nb", "One\na\nb|"],
+    ["and from the title above it", "One|\n", "a\nb", "One\na\nb|"],
   ])("%s", (_name, before, text, expected) => {
     const state = script(before);
     const next = state.apply(pasteText(state, text)!);
@@ -230,6 +250,59 @@ describe("text from outside", () => {
     expect(written(next.doc.firstChild!).lines[0].runs).toEqual([{ text: "a" }, { text: " x ", bold: true }, { text: "b" }]);
   });
   test("nothing comes from nothing", () => expect(pasteText(script("One|"), " \n\n ")).toBeNull());
+});
+
+describe("the line that waits for the text", () => {
+  const live = (source: string, held?: () => boolean) => {
+    const { doc, selection } = script(source);
+    return EditorState.create({ doc, selection, plugins: [spareLine(held)] });
+  };
+  const at = (state: EditorState, slide: number) => {
+    let pos = 2;
+    for (let index = 0; index < slide; index += 1) pos += state.doc.child(index).nodeSize;
+    return state.apply(state.tr.setSelection(TextSelection.create(state.doc, pos)));
+  };
+  test("goes with the caret, and only where nothing is written", () => {
+    let state = live("One|§Two§Three\nc§\n#");
+    state = state.apply(state.tr);
+    expect(say(state)).toBe("One|\n§Two§Three\nc§\n#");
+    state = at(state, 1);
+    expect(say(state)).toBe("One§|Two\n§Three\nc§\n#");
+    state = at(state, 2);
+    expect(say(state)).toBe("One§Two§|Three\nc§\n#");
+    expect(say(at(state, 3))).toBe("One§Two§Three\nc§|\n#");
+  });
+  test("comes back when what was written goes", () => {
+    const state = after(live("One\n|a|"), backspace);
+    expect(say(state)).toBe("One\n|");
+    expect(say(after(live("One|§Two"), newSlide))).toBe("One§|\n§Two");
+  });
+  test("the engine never hears of it", () => {
+    const state = live("One|§Two");
+    const next = state.apply(state.tr);
+    expect(spareIn(next.doc.firstChild!)).not.toBeNull();
+    expect(written(next.doc.firstChild!)).toEqual(written(state.doc.firstChild!));
+    expect(saysSame(next.doc.firstChild!, state.doc.firstChild!)).toBe(true);
+    expect(saysSame(after(next, type("x")).doc.firstChild!, state.doc.firstChild!)).toBe(false);
+  });
+  test("waits for the hand, for the caret of the engine and for a selection to end", () => {
+    let isHeld = true;
+    let state = at(live("One|§Two", () => isHeld), 1);
+    expect(say(state)).toBe("One§|Two");
+    isHeld = false;
+    state = state.apply(state.tr);
+    expect(say(state)).toBe("One§|Two\n");
+    const fresh = slideNode({ id: 300, title: [{ text: "Three" }], lines: [], notes: "" });
+    state = state.apply(state.tr.replaceWith(0, state.doc.content.size, fresh).setMeta(FROM_ENGINE, true));
+    expect(state.doc.firstChild!.childCount).toBe(2);
+    expect(state.apply(state.tr).doc.firstChild!.childCount).toBe(3);
+    const wide = live("O|ne§Tw|o");
+    expect(wide.apply(wide.tr).doc.eq(wide.doc)).toBe(true);
+  });
+  test("a line of one's own that is empty stays with the others", () => {
+    const state = at(live("One\na\n|§Two"), 1);
+    expect(say(state)).toBe("One\na\n§|Two\n");
+  });
 });
 
 test("line breaks and styles go to the engine and back", () => {

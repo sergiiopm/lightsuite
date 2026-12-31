@@ -4,15 +4,16 @@ import { looksSame, type Line, type ListKind, type Run, type SlideInfo, type Wri
 import { dressed } from "./looks";
 
 export const schema = new Schema({
+  // Only pictures are selected as a whole. With Ctrl a click would take a line, and a letter would break its slide.
   nodes: {
     doc: { content: "slide+" },
     slide: {
-      content: "title (line | picture)* note", attrs: { id: { default: 0 } }, isolating: true,
+      content: "title (line | picture)* note", attrs: { id: { default: 0 } }, isolating: true, selectable: false,
       toDOM: () => ["section", { class: "blk" }, 0], parseDOM: [{ tag: "section.blk" }],
     },
-    title: { content: "inline*", marks: "look link strong em", defining: true, toDOM: () => ["h2", { class: "ti" }, 0], parseDOM: [{ tag: "h2.ti" }] },
+    title: { content: "inline*", marks: "look link strong em", defining: true, selectable: false, toDOM: () => ["h2", { class: "ti" }, 0], parseDOM: [{ tag: "h2.ti" }] },
     line: {
-      content: "inline*", marks: "look link strong em", attrs: { id: { default: 0 }, list: { default: "none" }, level: { default: 0 } },
+      content: "inline*", marks: "look link strong em", attrs: { id: { default: 0 }, list: { default: "none" }, level: { default: 0 } }, selectable: false,
       toDOM: ({ attrs: { list, level } }) => ["p", { class: "li", "data-list": list, "data-level": level }, 0],
       parseDOM: [{ tag: "p.li", getAttrs: (dom) => ({ list: dom.dataset.list ?? "none", level: Number(dom.dataset.level ?? 0) }) }],
     },
@@ -23,7 +24,7 @@ export const schema = new Schema({
       parseDOM: [{ tag: "figure.pic", getAttrs: (dom) => ({ of: Number(dom.dataset.of ?? 0) }) }],
     },
     /** Its paragraphs are lines of the same text. */
-    note: { content: "text*", marks: "", code: true, whitespace: "pre", toDOM: () => ["div", { class: "no" }, 0], parseDOM: [{ tag: "div.no", preserveWhitespace: "full" }] },
+    note: { content: "text*", marks: "", code: true, whitespace: "pre", selectable: false, toDOM: () => ["div", { class: "no" }, 0], parseDOM: [{ tag: "div.no", preserveWhitespace: "full" }] },
     text: { group: "inline" },
     br: { inline: true, group: "inline", selectable: false, linebreakReplacement: true, toDOM: () => ["br"], parseDOM: [{ tag: "br" }], leafText: () => "\n" },
   },
@@ -65,6 +66,13 @@ export const lineNode = (runs: readonly Run[], list: ListKind = "none", level = 
 export const pictureNode = (id: number, of = id): Node => picture.create({ id, of });
 /** What goes between the title and the notes. */
 export const isItem = (node: Node): boolean => node.type === line || node.type === picture;
+/** The line of a slide that says nothing below its title: the place to write in it. See `spare.ts`. */
+export const spareIn = (node: Node): Node | null => {
+  const [first, second] = node.children.filter(isItem);
+  return first?.type === line && !second && !first.content.size ? first : null;
+};
+/** What a slide says between its title and its notes. */
+export const itemsIn = (node: Node): Node[] => (spareIn(node) ? [] : node.children.filter(isItem));
 export const noteNode = (text: string): Node => note.create(null, text ? schema.text(text) : null);
 export const slideNode = ({ id, title: head, lines, notes }: Pick<SlideInfo, "id" | "title" | "lines" | "notes">): Node =>
   slide.create({ id }, Fragment.from([title.create(null, inline(head)), ...lines.map((item) => (item.picture === undefined ? lineNode(item.runs, item.list, item.level, item.id) : pictureNode(item.id, item.picture))), noteNode(notes)]));
@@ -83,3 +91,5 @@ export function written(node: Node): Written {
   });
   return { id: node.attrs.id as number, title: runsOf(node.firstChild!), lines, notes: node.lastChild!.textContent };
 }
+/** Whether the engine gets the same of both. */
+export const saysSame = (one: Node, other: Node): boolean => one === other || slideNode(written(one)).eq(slideNode(written(other)));

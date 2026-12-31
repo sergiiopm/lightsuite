@@ -15,7 +15,7 @@ export const app = {
   slideName: "Diapositiva {at}", untitled: "Sin título",
 };
 export const script = {
-  label: "Guion", title: "Título", note: "Notas para quien presenta", full: "Es demasiado texto para una diapositiva. Quita algo o pártela en dos.",
+  label: "Guion", title: "Título", text: "Texto", note: "Notas para quien presenta", full: "Es demasiado texto para una diapositiva. Quita algo o pártela en dos.",
   picture: "Imagen", chart: "Gráfico", table: "Tabla", shape: "Forma", group: "Grupo", object: "Objeto",
 };
 export const stage = {

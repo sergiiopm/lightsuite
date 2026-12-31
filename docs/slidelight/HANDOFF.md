@@ -234,7 +234,6 @@ Without `tauri/custom-protocol` the app looks for the server of `npm run dev`, p
 ## Next
 
 1. After the beta, first of all:
-   - A click just below the title of a new deck should make a line of text. Now it goes to the notes.
    - Letters lost at times in the last cells of a table with keys at machine speed (0 ms apart). See `leaveCell` in `src/stage/live.ts`: the loss is silent.
    - Slide 6 of `template-Pitchbook` numbers a list (2)(3)(4) in the PDF, and PowerPoint (1)(2)(3). Cause not found; the file does not change.
 2. `packages/ui`, `crates/opc` and `crates/desk` when Doclight's beta is closed.

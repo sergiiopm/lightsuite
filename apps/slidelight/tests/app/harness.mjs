@@ -152,9 +152,10 @@ export function hands(t) {
   const press = async (...keys) => { for (const key of keys) await page.keyboard.press(key); };
   const type = (text) => page.keyboard.type(text);
   const command = async (id) => page.click(`[data-command="${id}"]`);
-  /** The script as text: "*" is the current slide, "[...]" a thing and "> " the note. */
+  /** The script as text: "*" is the current slide, "[...]" a thing and "> " the note. What is still to be written is not there. */
   const script = () => page.evaluate(() => [...document.querySelectorAll(".script .blk")].map((slide) => `${slide.classList.contains("cur") ? "*" : ""}${[...slide.children].map((node) => {
     if (node.matches(".things")) return `[${node.innerText}]`;
+    if (node.matches(".li.nil")) return null;
     const text = [...node.childNodes].map((child) => (child.nodeName === "BR" ? (child.className ? "" : "/") : child.textContent)).join("");
     return node.matches(".no") ? (text ? `> ${text}` : null) : `${{ bullet: "- ", number: "1. " }[node.dataset.list] ?? ""}${text}`;
   }).filter((text) => text !== null).join("\n")}`).join("\n\n"));
