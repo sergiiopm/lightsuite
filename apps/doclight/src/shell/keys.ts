@@ -1,4 +1,4 @@
-/** Every shortcut of the app, in one listener that hears the keys before the editor. */
+/** Every shortcut of the app, in one listener that hears the keys before the editor. The browser has none (`browser.rs`). */
 import { allCommands } from "@/app/commands";
 import { openPanels } from "@/app/panel-state";
 import { prefs, setPrefs, clampZoom } from "@/app/prefs";
@@ -6,9 +6,6 @@ import { matchesShortcut } from "@/app/shortcuts";
 import { leaveArea } from "./areas";
 import { WORKS_IN_FIELDS } from "./commands";
 import { execute } from "./context";
-
-/** What the web view would do with these keys makes no sense in the app. */
-const BROWSER = ["F5", "Mod+R", "Mod+Shift+R", "F7", "Mod+G", "Mod+U"];
 
 /** Shift+F3 is also the change of case of Word, so it only goes back in a search that is open. */
 const isFree = (id: string) => id === "find.previous" && !Object.values(openPanels.get()).some((panel) => panel?.name === "find");
@@ -41,8 +38,6 @@ export function installKeys(): () => void {
       event.preventDefault();
       event.stopPropagation();
       execute(command.id);
-    } else if (!event.defaultPrevented && import.meta.env.PROD && BROWSER.some((shortcut) => matchesShortcut(event, shortcut))) {
-      event.preventDefault();
     }
   };
   let zoom = 0;

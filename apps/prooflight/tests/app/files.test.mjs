@@ -80,6 +80,13 @@ const failed = await run("files", {
   async "closing the window asks, and what is not wanted does not come back"(t) {
     await t.ask("close");
     await t.page.waitForSelector(".ui-dialog");
+    // Pressed for real. The browser had its own F5, which under a question nobody stopped, and loaded the page again.
+    await t.page.evaluate(() => window.addEventListener("keydown", ({ key }) => (window.heard = key), true));
+    const heard = () => t.page.evaluate(() => window.heard === "F5").catch(() => false);
+    assert.equal(await t.ask("key 116"), "ok");
+    await until(heard, "the page did not hear the key, or it is another page");
+    await t.page.waitForTimeout(1500);
+    assert(await heard(), "the page loaded again");
     await t.choose("Cancelar");
     await t.page.waitForSelector(".ui-dialog", { state: "detached" });
     await t.tabsAre("*One (recuperado) +");

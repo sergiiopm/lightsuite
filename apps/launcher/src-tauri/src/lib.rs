@@ -3,6 +3,8 @@
 //! The modules of the window are the ones of Doclight, compiled from there without a change until the apps share a crate.
 
 mod background;
+#[path = "../../../doclight/src-tauri/src/browser.rs"]
+mod browser;
 mod carried;
 mod commands;
 #[allow(dead_code)]
@@ -15,9 +17,6 @@ mod installed;
 #[path = "../../../doclight/src-tauri/src/leftover.rs"]
 mod leftover;
 mod net;
-#[allow(dead_code)]
-#[path = "../../../doclight/src-tauri/src/page.rs"]
-mod page;
 mod place;
 mod processes;
 #[allow(dead_code)]
@@ -94,10 +93,11 @@ fn setup(app: &mut tauri::App, place: Place) -> Result<(), Box<dyn std::error::E
         })
         .build()
         .unwrap_or_else(|error| system::stop_without_webview(&error.to_string()));
+    browser::turn_off_keys(&window);
     let _ = ready.send(());
     window::restore(&window);
     window::show_soon(&window);
-    page::listen_to_failures(&window)?;
+    browser::listen_to_failures(&window)?;
     let newer = suite.clone();
     std::thread::spawn(move || {
         std::thread::sleep(FIRST_NEWER);

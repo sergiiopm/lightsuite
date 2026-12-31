@@ -8,6 +8,8 @@
 //!   what the button says it is to Windows, 9 being a maximize button.
 //! - `window`: place, visibility and whether it is maximized.
 //! - `close`: what Alt+F4 does.
+//! - `key <number>`: a key pressed for real, by its number in Windows. The browser hears it as well, and not
+//!   only the page, as with the keys that Playwright sends.
 //! - `windows`: class and title of every visible window, separated by `|`.
 //! - `answer <path>`: writes the path in the file dialog and accepts it.
 //! - `yes`: to the question of the file dialog about writing over a file.
@@ -119,6 +121,20 @@ fn dialog(desktop: HDESK, line: &str) -> Option<String> {
     press(IDCANCEL.0).map(|()| "ok".into())
 }
 
+/// The window of the browser that takes the keys, inside the one of the app.
+fn browser_window(window: HWND) -> Option<HWND> {
+    unsafe extern "system" fn look(hwnd: HWND, found: LPARAM) -> BOOL {
+        let is_it = text(|b| unsafe { GetClassNameW(hwnd, b) }) == "Chrome_WidgetWin_1";
+        if is_it {
+            unsafe { *(found.0 as *mut Option<HWND>) = Some(hwnd) };
+        }
+        (!is_it).into()
+    }
+    let mut found = None;
+    let _ = unsafe { EnumChildWindows(Some(window), Some(look), LPARAM(&raw mut found as isize)) };
+    found
+}
+
 fn answer(window: HWND, line: &str) -> Option<String> {
     let mut rect = RECT::default();
     let send = |hwnd, message, wparam: u32| unsafe { SendMessageW(hwnd, message, Some(WPARAM(wparam as usize)), Some(LPARAM(0))) }.0;
@@ -149,6 +165,14 @@ fn answer(window: HWND, line: &str) -> Option<String> {
             Some(format!("{} {} {} {} {shown} {zoomed}", rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top))
         }
         ("close", _) => unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) }.ok().map(|()| "ok".into()),
+        ("key", number) => {
+            let (browser, key) = (browser_window(window)?, WPARAM(number.parse().ok()?));
+            unsafe {
+                PostMessageW(Some(browser), WM_KEYDOWN, key, LPARAM(1)).ok()?;
+                PostMessageW(Some(browser), WM_KEYUP, key, LPARAM(0xc000_0001_u32 as isize)).ok()?;
+            }
+            Some("ok".into())
+        }
         _ => None,
     }
 }

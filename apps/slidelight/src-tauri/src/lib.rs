@@ -5,6 +5,8 @@
 
 #[path = "../../../doclight/src-tauri/src/allowed.rs"]
 mod allowed;
+#[path = "../../../doclight/src-tauri/src/browser.rs"]
+mod browser;
 mod commands;
 mod dialogs;
 /// Reading and writing files without ever leaving one half written. See `build.rs`.
@@ -122,11 +124,12 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         })
         .build()
         .unwrap_or_else(|error| system::stop_without_webview(&error.to_string()));
+    browser::turn_off_keys(&window);
     let _ = ready.send(());
     window::restore(&window);
     window::show_soon(&window);
     page::listen_to_drops(&window, drops)?;
-    page::listen_to_failures(&window)?;
+    browser::listen_to_failures(&window)?;
     watch_files(app.handle().clone(), store);
     Ok(())
 }

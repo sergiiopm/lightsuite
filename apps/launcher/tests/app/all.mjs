@@ -137,6 +137,13 @@ const tests = {
     assert.equal(await t.ask("windows").then((all) => all.split("|").filter((one) => one.startsWith("Tauri Window")).join()), "Tauri Window Lightsuite");
     // The window of the suite: the maximize button is one to Windows.
     assert.match(await t.ask("button hover"), /^9 /);
+    // And the browser has no keys of its own, as F5, which loaded the page again. Pressed for real.
+    await t.page.evaluate(() => window.addEventListener("keydown", ({ key }) => (window.heard = key), true));
+    const heard = () => t.page.evaluate(() => window.heard === "F5").catch(() => false);
+    assert.equal(await t.ask("key 116"), "ok");
+    await until(heard, "the page did not hear the key, or it is another page");
+    await wait(1500);
+    assert(await heard(), "the page loaded again");
     await t.stop();
   }, { own: false }],
 

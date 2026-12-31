@@ -14,7 +14,7 @@ import { corpus, place, run, tauri, until, alive } from "./harness.mjs";
 
 /** `DOCLIGHT_EXE`, or `--debug` for what `npx tauri build --debug --no-bundle` makes, which builds sooner. */
 const exe = process.env.DOCLIGHT_EXE ?? path.join(tauri, `target/${process.argv.includes("--debug") ? "debug" : "release"}/doclight.exe`);
-const only = process.argv.find((argument) => /^(files|window|clipboard|restart|crash|twins|licenses|panic)$/.test(argument));
+const only = process.argv.find((argument) => /^(files|window|keys|clipboard|restart|crash|twins|licenses|panic)$/.test(argument));
 const SHEET = ".scroll:not(.is-hidden) .dl-sheet";
 
 /** The app with the first page on screen, and what the tests do with it. */
@@ -192,6 +192,36 @@ async function output() {
       assert(alive(t.pid));
       await t.page.locator("dialog[open] button").last().click();
       await until(() => !alive(t.pid), "still open");
+    },
+  }, await open(at, [at.file("doc.docx")]));
+  await at.clean();
+  return failed;
+}
+
+/** Pressed for real, and not only for the page. The browser had its own F5, and under a question nobody stopped it. */
+async function keys() {
+  const at = await place(exe);
+  await cp(path.join(corpus, "51-proposal-en.docx"), at.file("doc.docx"));
+  const failed = await run("keys", {
+    async "F5 loads nothing again, also under a question"(t) {
+      await t.text.locator("p").first().click();
+      await t.page.keyboard.type("Sin guardar ");
+      await t.page.evaluate(() => window.addEventListener("keydown", ({ key }) => (window.heard = [...(window.heard ?? []), key]), true));
+      const heard = () => t.page.evaluate(() => window.heard?.includes("F5")).catch(() => false);
+      const press = async () => {
+        await t.page.evaluate(() => (window.heard = []));
+        assert.equal(await t.ask("key 116"), "ok");
+        await until(heard, "the page did not hear the key, or it is another page");
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        assert(await heard(), "the page loaded again");
+      };
+      await press();
+      await t.page.keyboard.press("Control+w");
+      await t.page.locator("dialog[open]").waitFor();
+      await press();
+      await t.page.locator("dialog[open]").waitFor();
+      await t.page.keyboard.press("Escape");
+      assert((await t.text.textContent()).includes("Sin guardar") && (await t.dirty()));
     },
   }, await open(at, [at.file("doc.docx")]));
   await at.clean();
@@ -381,7 +411,7 @@ async function licenses() {
   return failed;
 }
 
-const groups = { licenses, files, window: output, clipboard, restart, crash, twins, ...(only === "panic" && { panic }) };
+const groups = { licenses, files, window: output, keys, clipboard, restart, crash, twins, ...(only === "panic" && { panic }) };
 const failed = (await Promise.all(Object.entries(groups).map(([name, group]) => (!only || only === name ? group() : 0)))).reduce((a, b) => a + b);
 console.log(failed ? `${failed} failed` : "all passed");
 process.exit(failed ? 1 : 0);

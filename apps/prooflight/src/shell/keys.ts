@@ -1,10 +1,8 @@
-/** Every shortcut of the app, in one listener that hears the keys before the page. */
+/** Every shortcut of the app, in one listener that hears the keys before the page. The browser has none (`browser.rs`). */
 import { matchesShortcut } from "@/app/shortcuts";
 import { activePaper } from "~/app/session";
 import { allCommands, execute, isEnabled } from "./commands";
 
-/** What the web view would do with these keys makes no sense in the app. */
-const BROWSER = ["F5", "Mod+R", "Mod+Shift+R", "F7", "Mod+G", "Mod+U", "Mod+P", "Mod+F", "F3", "Mod++", "Mod+-", "Mod+0"];
 const PLAIN = /^(Arrow|Enter$|Delete$)/;
 export const isWriting = (target: EventTarget | null): boolean => target instanceof Element && target.closest("input:not([type=checkbox], [type=radio]), textarea") !== null;
 
@@ -41,7 +39,7 @@ export function installKeys(): void {
       event.stopPropagation();
       // A key held down does not ask for the same file again and again.
       if (!event.repeat || !command.id.startsWith("file.")) execute(command.id);
-    } else if (BROWSER.some((shortcut) => matchesShortcut(event, shortcut))) event.preventDefault();
+    }
   }, true);
   window.addEventListener("wheel", (event) => { if (event.ctrlKey) event.preventDefault(); }, { passive: false });
   // The menu of the web view has nothing of the app.

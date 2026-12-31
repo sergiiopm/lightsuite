@@ -63,7 +63,7 @@ cargo test --lib                          from src-tauri: files, errors, recover
 npx vitest run tests/app/backend.test.ts  the browser fallback
 node src-tauri/tests/app/native.mjs       every call of backend.ts in the real app
 cargo build --example hidden              once, from src-tauri, for the next one
-node src-tauri/tests/app/shell.mjs        the shipped interface: add --debug, or a group: files, window, clipboard, restart, crash, twins, licenses
+node src-tauri/tests/app/shell.mjs        the shipped interface: add --debug, or a group: files, window, keys, clipboard, restart, crash, twins, licenses
 node src-tauri/tests/app/fonts.mjs        Aptos with the fonts of Office, without them, damaged, and by whole name: add --debug, or a group: aptos, missing, names, damaged
 node src-tauri/tests/app/output.mjs       PDF and printing with far, broken and 200 big pictures, what is not drawn, and the memory: add --debug
 node src-tauri/tests/app/selected.mjs     keys with a chart, a diagram, an embedded file or a block selected: add --debug
@@ -98,7 +98,11 @@ adding a word to the dictionary, network drives, and the Snap Layouts menu with 
   a document removes temporary files of it older than 10 minutes. The own files of Doclight use a plain rename.
 - **Files the page may touch** (`src/allowed.rs`): `readFile`, `exportText` and `exportPdf` take only paths from a dialog, a
   drop, the command line, the recent files, or right inside a picked folder. `open` and the saves are not limited.
-- **Crashes**: `ProcessFailed` loads the page again, or starts the app again if the browser died (0.4 to 0.7 s, once about 9 s
+- **The browser has no keys of its own** (`src/browser.rs`, the same file in the five apps). It had F5, Ctrl+P, Ctrl+F and others, and the page only
+  stopped those that it listens to. Under a question it listens to none, so F5 loaded the page again, and what had been written since the last recovery copy
+  was lost. `AreBrowserAcceleratorKeysEnabled` turns them off, and the keys still reach the page. Those of editing stay, as Ctrl+C and Ctrl+Z.
+  It is set right after the window is made, because once a page begins to load it only counts for the next one. With `npx tauri dev` they stay.
+- **Crashes** (the same file): `ProcessFailed` loads the page again, or starts the app again if the browser died (0.4 to 0.7 s, once about 9 s
   with the PC busy). Any page load forgets the open documents and keeps their snapshots, so the page offers them.
   A panic in the engine is an error of that call.
 - **Images** go through `http://doclight-media.localhost`, never as base64.
