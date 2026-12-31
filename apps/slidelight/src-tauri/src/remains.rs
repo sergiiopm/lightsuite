@@ -83,12 +83,8 @@ mod tests {
     use super::*;
     use crate::disk::{self, tests::Folder};
 
-    /// A process that ended, so its number is of nobody.
-    fn gone() -> u32 {
-        let mut child = std::process::Command::new("cmd").args(["/c", "exit"]).spawn().unwrap();
-        child.wait().unwrap();
-        child.id()
-    }
+    /// The number of nobody. That of a process that ended is not: on a busy PC another one takes it at once.
+    const GONE: u32 = 0xffff_fff0;
 
     #[test]
     fn reads_the_names_that_saving_writes() {
@@ -105,19 +101,18 @@ mod tests {
     #[test]
     fn only_what_nobody_uses_goes() {
         let dir = Folder::new();
-        let gone = gone();
         let left = |of: &str, process: u32, n: u32| format!("~slidelight-{:016x}-{process}-{n}.tmp", hash(of));
         let deck = dir.file("Deck.pptx", b"deck");
-        dir.file(&left("deck.pptx", gone, 0), b"half");
+        dir.file(&left("deck.pptx", GONE, 0), b"half");
         let stays = [
             left("deck.pptx", std::process::id(), 1),
-            left("other.pptx", gone, 2),
+            left("other.pptx", GONE, 2),
             "~slidelight-notes.tmp".into(),
-            left("deck.pptx", gone, 3) + ".bak",
-            left("deck.pptx", gone, 4).replace("slidelight", "doclight"),
+            left("deck.pptx", GONE, 3) + ".bak",
+            left("deck.pptx", GONE, 4).replace("slidelight", "doclight"),
         ];
         stays.iter().for_each(|n| drop(dir.file(n, b"x")));
-        let held = left("deck.pptx", gone, 5);
+        let held = left("deck.pptx", GONE, 5);
         let reader = std::fs::File::open(dir.file(&held, b"x")).unwrap();
         clear([deck.clone(), dir.0.join("missing.pptx")]);
         let mut expected: Vec<String> = stays.iter().cloned().chain([held.clone(), "Deck.pptx".into()]).collect();
