@@ -119,6 +119,33 @@ const tests = {
     await next.ended();
   },
 
+  async "H1 a page that hangs closes at the second try, and what was not saved is offered"({ start, file, data }) {
+    await writeFile(file("ventas.csv"), "a;b\r\n1;2\r\n");
+    const app = await start(file("ventas.csv"));
+    await app.opened("ventas.csv");
+    await app.type("B2", "perdido");
+    await until(async () => (await readdir(path.join(data, "recovery"))).some((name) => name.endsWith(".json")), "no copy", 20);
+    // While it answers it asks, however many times.
+    await app.close();
+    await app.dialog.waitFor();
+    await pause(4500);
+    await app.close();
+    await app.keys.press("Escape");
+    await app.dialog.waitFor({ state: "detached" });
+    void app.page.evaluate(() => { for (;;); }).catch(() => {});
+    await pause(500);
+    await app.close();
+    await pause(4500);
+    assert.notEqual(await app.ask("window"), "none", "it closed at once");
+    await app.close();
+    await app.ended();
+    const again = await start();
+    await again.dialog.waitFor({ timeout: 20_000 });
+    await again.keys.press("Enter");
+    await again.opened("ventas.csv");
+    assert.equal(await again.read("B2"), "perdido");
+  },
+
   async "F5 loads nothing again under a question"({ start, file }) {
     await writeFile(file("ventas.csv"), "a;b\r\n1;2\r\n");
     const app = await start(file("ventas.csv"), { dialogs: true });

@@ -158,6 +158,7 @@ function useWindowIntegration(controller: AppController | null): void {
       const handlers = await Promise.all([
         getCurrentWindow().onCloseRequested(async (event) => {
           event.preventDefault();
+          void invoke("close_seen");
           await c.manager.requestCloseWindow();
         }),
         listen("open-files", openWaiting),

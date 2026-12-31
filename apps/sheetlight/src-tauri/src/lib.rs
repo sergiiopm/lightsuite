@@ -74,7 +74,8 @@ pub mod xlsx_package;
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use tauri::webview::PageLoadEvent;
 use tauri::{Emitter, Manager, WebviewWindowBuilder};
@@ -89,6 +90,24 @@ const WORKBOOK_EXTENSIONS: [&str; 4] = [".xlsx", ".xlsm", ".xls", ".csv"];
 /// once with Sheetlight closed, all but the first come before the page can listen.
 struct LaunchState {
     paths: Mutex<Vec<String>>,
+}
+
+/// Since when the page has not said that it saw somebody close the window. It asks about what is not saved.
+#[derive(Default)]
+struct Closing(Mutex<Option<Instant>>);
+
+impl Closing {
+    /// How long the page may take to say it.
+    const PATIENCE: Duration = Duration::from_secs(4);
+
+    /// A page that hangs says nothing. Trying again later closes anyway, and what was not saved is in its copies.
+    fn is_hung(&self) -> bool {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert_with(Instant::now).elapsed() > Self::PATIENCE
+    }
+
+    fn seen(&self) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
 }
 
 fn workbook_paths_from_args(args: &[String]) -> Vec<String> {
@@ -121,6 +140,11 @@ fn take_launch_paths(state: tauri::State<LaunchState>) -> Vec<String> {
         .lock()
         .map(|mut paths| std::mem::take(&mut *paths))
         .unwrap_or_default()
+}
+
+#[tauri::command]
+fn close_seen(closing: tauri::State<Closing>) {
+    closing.seen();
 }
 
 #[tauri::command(async)]
@@ -188,6 +212,7 @@ pub fn run() {
             app.manage(LaunchState {
                 paths: Mutex::new(workbook_paths_from_args(&args)),
             });
+            app.manage(Closing::default());
             let data = own.clone().map_or_else(|| app.path().app_local_data_dir(), Ok)?;
             app.manage(recent::RecentFiles::new(data.join("recent.json")));
             app.manage(engine::commands::start_engine(app.handle().clone(), data.join("recovery")));
@@ -202,6 +227,7 @@ pub fn run() {
                 // A page that loads again, as after a crash, has no workbooks.
                 if load.event() == PageLoadEvent::Started {
                     window.state::<engine::actor::Engine>().abandon();
+                    window.state::<Closing>().seen();
                     #[cfg(windows)]
                     snap::remove();
                 }
@@ -220,18 +246,24 @@ pub fn run() {
             window?;
             Ok(())
         })
-        .on_window_event(|_window, _event| {
-            #[cfg(windows)]
-            match _event {
-                tauri::WindowEvent::Resized(_) => snap::place(None),
-                tauri::WindowEvent::ScaleFactorChanged { scale_factor, .. } => snap::place(Some(*scale_factor)),
-                tauri::WindowEvent::Destroyed => snap::remove(),
-                _ => {}
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { .. } => {
+                if window.state::<Closing>().is_hung() {
+                    let _ = window.destroy();
+                }
             }
+            #[cfg(windows)]
+            tauri::WindowEvent::Resized(_) => snap::place(None),
+            #[cfg(windows)]
+            tauri::WindowEvent::ScaleFactorChanged { scale_factor, .. } => snap::place(Some(*scale_factor)),
+            #[cfg(windows)]
+            tauri::WindowEvent::Destroyed => snap::remove(),
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             window_maximize_button,
             take_launch_paths,
+            close_seen,
             add_recent,
             forget_recent,
             clear_recent,
