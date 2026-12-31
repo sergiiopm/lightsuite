@@ -171,6 +171,30 @@ it.concurrent("moves, closes and lists tabs", async ({ expect }) => {
   await expect.poll(app.tabs).toEqual(["51-proposal-en", "50-contract-es"]);
 });
 
+it.concurrent("takes a tab past the one at each end, whatever their widths", async ({ expect }) => {
+  const { page, app } = await openApp(session, ["50-contract-es.docx", "51-proposal-en.docx"]);
+  const tab = (index: number) => page.locator(".tab").nth(index);
+  const drag = async (from: number, by: number) => {
+    const { x, y } = (await tab(from).boundingBox())!;
+    await page.mouse.move(x + 30, y + 20);
+    await page.mouse.down();
+    await page.mouse.move(x + 30 + by, y + 20, { steps: 8 });
+    await page.mouse.up();
+    return app.tabs();
+  };
+  const [one, two] = ["50-contract-es", "51-proposal-en"];
+  for (const [first, second] of [[90, 220], [160, 160]]) {
+    await tab(0).evaluate((element, width) => { element.style.cssText = `flex: none; width: ${width}px`; }, first);
+    await tab(1).evaluate((element, width) => { element.style.cssText = `flex: none; width: ${width}px`; }, second);
+    // Less than half of the other one leaves it where it was.
+    expect(await drag(1, 10 - first / 2)).toEqual([one, two]);
+    expect(await drag(1, -first)).toEqual([two, one]);
+    expect(await drag(0, first)).toEqual([one, two]);
+    expect(await drag(0, second)).toEqual([two, one]);
+    expect(await drag(1, -second)).toEqual([one, two]);
+  }
+});
+
 it.concurrent("everything in the bar is still at hand in a narrow window", async ({ expect }) => {
   const { page, app } = await openApp(session, [], { viewport: { width: 800, height: 700 } });
   const overflow = await page.evaluate(() => {

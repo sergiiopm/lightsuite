@@ -128,9 +128,9 @@ function useReorder() {
         now.moving = true;
         event.currentTarget.toggleAttribute("data-dragging", true);
       }
-      const center = middle(box) + dx;
-      now.to = boxes.reduce((found, other, index) => (index < from ? center < middle(other) && index < found ? index : found
-        : index > from && center > middle(other) ? index : found), from);
+      // By the edge that goes first, because the middle of a wide tab never gets past that of a narrow one at the end.
+      now.to = boxes.reduce((found, other, index) => (index < from ? box.left + dx < middle(other) && index < found ? index : found
+        : index > from && box.right + dx > middle(other) ? index : found), from);
       slide(items, boxes, from, dx, now.to);
     },
     onPointerUp(event: ReactPointerEvent<HTMLElement>) {
