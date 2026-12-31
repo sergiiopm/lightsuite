@@ -1,6 +1,6 @@
 /** A document that goes to another window. Each page is one, and the test carries what they send, as Rust does in the app. */
 import type { Page } from "playwright";
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, it, vi, type ExpectStatic } from "vitest";
 import { openApp } from "./driver";
 import { startSession, type Session } from "./session";
 
@@ -264,7 +264,7 @@ const bring = (page: Page, x: number, more: { turn?: number; dropped?: boolean; 
 }, { x, ...more });
 const guestTab = (page: Page) => page.locator(".tab[data-guest]");
 /** What another window sends when it is let go over the bar of this one. */
-async function letGo(name = "04-chatgpt.md") {
+async function letGo(expect: ExpectStatic, name = "04-chatgpt.md") {
   const { page, app, errors } = await openApp(session, [name]);
   await page.keyboard.type("Hola ");
   await page.evaluate(() => window.doclight!.join("main"));
@@ -278,7 +278,7 @@ async function letGo(name = "04-chatgpt.md") {
 const boxes = (page: Page) => page.locator("[role=tab]").evaluateAll((all) => all.map((one) => one.getBoundingClientRect().toJSON() as DOMRect));
 
 it.concurrent("a window over the bar is seen as a tab under the pointer, and stays where the others make room", async ({ expect }) => {
-  const parcel = await letGo();
+  const parcel = await letGo(expect);
   expect(parcel.to).toBe("main");
   for (const place of [0, 1, 2]) {
     const { page, app, errors } = await openApp(session, ["50-contract-es.docx", "52-long-report-es.docx"]);
@@ -335,7 +335,7 @@ it.concurrent("a window that leaves the bar leaves it as it was, and can come ba
 });
 
 it.concurrent("a full bar scrolls to the place that is wanted", async ({ expect }) => {
-  const parcel = await letGo();
+  const parcel = await letGo(expect);
   const files = ["50-contract-es.docx", "52-long-report-es.docx", "51-proposal-en.docx", "30-comments-threads-en.docx", "01-simple.txt"];
   const { page, app, errors } = await openApp(session, files);
   await page.setViewportSize({ width: 620, height: 600 });
