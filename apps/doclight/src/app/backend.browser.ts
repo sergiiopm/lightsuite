@@ -10,7 +10,7 @@
  */
 import type { DocumentParts, MediaInfo } from "@/model/document";
 import type {
-  Backend, DocumentFormat, DocxContent, DocxFile, DrawnObject, FileChange, KeptObject, OpenedFile, Point, RecentFile, Recovery, SavedFile, TextContent, WindowInfo,
+  Backend, ButtonArea, DocumentFormat, DocxContent, DocxFile, DrawnObject, FileChange, Guest, Held, KeptObject, OpenedFile, RecentFile, Recovery, SavedFile, TextContent, WindowInfo,
 } from "./backend";
 import { BackendError, type ErrorCode } from "./backend.error";
 import { dialogFilters } from "./backend.filters";
@@ -42,7 +42,7 @@ interface Open {
 interface Sent {
   to: string;
   /** If the mouse took it to a new window. */
-  held?: Point;
+  held?: Held;
   id: string;
   content: string;
   document: Pick<Open, "path" | "format" | "fixture"> & { known: string[] };
@@ -78,6 +78,12 @@ export interface BrowserControls {
   setWindows(others: WindowInfo[]): void;
   /** Another window asks for this one with a document in it. */
   showDocument(id: string): void;
+  /** Another window is over the bar of this one, or not any more. */
+  bring(guest: Guest | null): void;
+  /** This window was let go over the bar of another one. */
+  join(to: string): void;
+  /** Where the tabs of other windows can be let go. */
+  bar: ButtonArea | null;
 }
 declare global {
   interface Window {
@@ -112,10 +118,13 @@ const maximizing = new Signal<boolean>();
 const windowing = new Signal<WindowInfo[]>();
 const arriving = new Signal<void>();
 const showing = new Signal<string>();
+const guests = new Signal<Guest | null>();
+const joining = new Signal<void>();
+let joins: string | null = null;
 const WINDOW = "main";
 let others: WindowInfo[] = [];
 /** The windows made here, with what the mouse holds in them. */
-const made: (Point | undefined)[] = [];
+const made: (Held | undefined)[] = [];
 const arrivals: Sent[] = typeof sessionStorage === "undefined" ? [] : JSON.parse(sessionStorage.getItem("doclight-arrivals") ?? "[]") as Sent[];
 let recent: RecentFile[] = [];
 let maximized = false;
@@ -377,6 +386,16 @@ const methods: Backend = {
   onDocumentSent: arriving.on,
   showDocument: async () => others.length > 0,
   onShowDocument: showing.on,
+  setBar: async (area) => void (controls.bar = area && { x: area.x, y: area.y, width: area.width, height: area.height }),
+  onGuest: guests.on,
+  guestShown: async () => {},
+  onJoin: joining.on,
+  takeJoin: async () => {
+    const to = joins;
+    joins = null;
+    return to;
+  },
+  joinEnded: async () => {},
 
   setTitle: async (title) => void (document.title = title),
   /** `?product=Doclight Beta` in the address tries another build. */
@@ -439,6 +458,12 @@ const controls: BrowserControls = {
     windowing.emit([{ label: WINDOW, title: document.title }, ...others]);
   },
   showDocument: showing.emit,
+  bring: guests.emit,
+  join(to) {
+    joins = to;
+    joining.emit();
+  },
+  bar: null,
 };
 
 /** The methods above, logged and able to fail on demand. Those that return a value at once are left as they are. */

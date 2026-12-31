@@ -192,6 +192,14 @@ const tests = {
     await t.call("toggleMaximize");
     await until(async () => (await t.ask("window")).endsWith("false"), "not restored");
   },
+  async "a bar for the tabs of other windows, when there is none"(t) {
+    assert.equal(await t.call("setBar", { x: 46, y: 0, width: 600, height: 40 }), null);
+    assert.equal(await t.call("guestShown"), null);
+    assert.equal(await t.call("takeJoin"), null);
+    assert.equal(await t.call("joinEnded"), null);
+    assert.equal(await t.call("setBar", null), null);
+    assert.equal((await t.ask("window")).split(" ")[4], "true");
+  },
   async "a second launch hands over its files"(t) {
     assert.equal(await t.ask(`run ${file("notes.md")}`), "true");
     await until(async () => has(await t.events(), ["open", [file("notes.md")]]), "files not received");

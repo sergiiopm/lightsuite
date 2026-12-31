@@ -7,7 +7,7 @@ import { getLanguage } from "@/app/i18n";
 import { product, readProduct } from "@/app/product";
 import { documents, setDocumentHooks } from "@/app/session";
 import { followWindows } from "@/app/window-list";
-import { listenToWindows, receive, settled } from "@/app/windows";
+import { join, listenToWindows, receive, settled } from "@/app/windows";
 import { followSpelling } from "@/app/spelling";
 import { editNote, editStory } from "@/app/story";
 import { followTheme } from "@/app/theme";
@@ -64,4 +64,6 @@ export async function startApp(): Promise<void> {
   void readProduct();
   // A window that begins with the document of another one has nothing to open nor to recover.
   await start(await receive());
+  // It can have been let go before this page was listening.
+  await join();
 }

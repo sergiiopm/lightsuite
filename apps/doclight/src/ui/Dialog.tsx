@@ -4,6 +4,7 @@ import { t } from "@/app/i18n";
 import { IconButton } from "@/ui/Button";
 import { giveFocus } from "@/ui/focus";
 import { fromKeyboard } from "@/ui/input-mode";
+import { closeModal, showModal } from "@/ui/modal";
 
 export interface DialogProps {
   title: string;
@@ -30,13 +31,13 @@ export function Dialog({ title, onClose, onSubmit, footer, width = 440, alert, c
     const dialog = ref.current!;
     const before = document.activeElement as HTMLElement | null;
     dialog.toggleAttribute("data-instant", fromKeyboard());
-    if (!dialog.open) dialog.showModal();
+    showModal(dialog);
     const first = dialog.querySelector<HTMLElement>("[data-autofocus]") ?? dialog.querySelector<HTMLElement>(
       ".ui-dialog-body :is(input,select,textarea,button):not(:disabled),.ui-dialog-foot [type=submit]");
     first?.focus();
     if (first instanceof HTMLInputElement && /text|number|search|url/.test(first.type)) first.select();
     return () => {
-      dialog.close();
+      closeModal(dialog);
       giveFocus(before);
     };
   }, []);

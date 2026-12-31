@@ -16,6 +16,7 @@ use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
 
 use crate::documents::Store;
 use crate::error::{Error, Result};
+use crate::joining::{self, Held};
 use crate::window::{self, Windows};
 
 /// For a new window that has to start, on a slow PC, and for a long document.
@@ -148,7 +149,7 @@ pub fn send(app: &AppHandle, from: &str, to: &str, document: &str, content: Vec<
 
 /// Opens a window for a document that this one is about to send, beside it, or with the pointer over a point of its
 /// page. Not on the main thread either, because it waits for the window. Answers with its label.
-pub fn open(app: &AppHandle, from: &str, held: Option<(f64, f64)>, background: Option<Color>) -> Result<String> {
+pub fn open(app: &AppHandle, from: &str, held: Option<Held>, background: Option<Color>) -> Result<String> {
     let label = app.state::<Windows>().new_label();
     app.state::<Parcels>().announce(from, &label);
     let opened = make(app, from, &label, held, background);
@@ -167,7 +168,7 @@ pub fn give_up(app: &AppHandle, label: &str) {
     }
 }
 
-fn make(app: &AppHandle, from: &str, label: &str, held: Option<(f64, f64)>, background: Option<Color>) -> Result<()> {
+fn make(app: &AppHandle, from: &str, label: &str, held: Option<Held>, background: Option<Color>) -> Result<()> {
     let (done, result) = sync_channel(1);
     let (handle, from, label) = (app.clone(), from.to_string(), label.to_string());
     app.run_on_main_thread(move || {
@@ -176,14 +177,16 @@ fn make(app: &AppHandle, from: &str, label: &str, held: Option<(f64, f64)>, back
             match (source, held) {
                 (Some(source), Some(held)) => {
                     let carried = is_held();
-                    let pointer = window::place_under_pointer(&window, &source, held, carried);
+                    let pointer = window::place_under_pointer(&window, &source, (held.x, held.y), carried);
                     // At once, though its page has nothing to show yet: it is what the hand is pulling.
                     window::show(&window);
                     if carried && is_held() {
                         // Windows carries it from here, as when it is taken by its bar: to another screen, to the
                         // edges that divide the screen, or to the top to maximize it.
                         window::catch_up(&window, pointer);
-                        let _ = window.start_dragging();
+                        let _ = joining::carry(&window, held, joining::Start::of(&window));
+                    } else {
+                        joining::let_go(&window, held, pointer);
                     }
                 }
                 (Some(source), None) => window::place_beside(&window, &source),
@@ -198,7 +201,7 @@ fn make(app: &AppHandle, from: &str, label: &str, held: Option<(f64, f64)>, back
 }
 
 /// Whether the main button of the mouse is down.
-fn is_held() -> bool {
+pub fn is_held() -> bool {
     // Asked as they are on the mouse, before Windows changes them for those who use it with the left hand.
     let button = if unsafe { GetSystemMetrics(SM_SWAPBUTTON) } == 0 { VK_LBUTTON } else { VK_RBUTTON };
     unsafe { GetAsyncKeyState(button.0.into()) < 0 }

@@ -21,6 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::commands::Startup;
 use crate::documents::Store;
 use crate::moving::Parcels;
+use crate::joining::{self, Held};
 use crate::{browser, page, snap};
 
 /// The window of the start. The others are `w2`, `w3`…
@@ -156,7 +157,7 @@ fn placement(hwnd: HWND) -> Option<WINDOWPLACEMENT> {
     Some(placement)
 }
 
-fn scale(hwnd: HWND) -> f64 {
+pub fn scale(hwnd: HWND) -> f64 {
     f64::from(unsafe { GetDpiForWindow(hwnd) }.max(1)) / 96.0
 }
 
@@ -244,7 +245,7 @@ pub fn place_beside(window: &WebviewWindow, source: &WebviewWindow) {
     });
 }
 
-fn pointer() -> POINT {
+pub fn pointer() -> POINT {
     let mut pointer = POINT::default();
     let _ = unsafe { GetCursorPos(&mut pointer) };
     pointer
@@ -261,25 +262,40 @@ pub fn place_under_pointer(window: &WebviewWindow, source: &WebviewWindow, held:
 }
 
 /// The mouse, whose button went down over this point of the page, moves the window from now on.
-pub fn drag(window: &WebviewWindow, held: (f64, f64)) -> tauri::Result<()> {
-    if let Some(at) = window.hwnd().ok().and_then(|hwnd| on_screen(hwnd, held)) {
+pub fn drag(window: &WebviewWindow, held: Held) -> tauri::Result<()> {
+    let start = joining::Start::of(window);
+    if let Some(at) = window.hwnd().ok().and_then(|hwnd| on_screen(hwnd, (held.x, held.y))) {
         catch_up(window, at);
     }
-    window.start_dragging()
+    joining::carry(window, held, start)
 }
 
 /// Where a point of its page is on the screen. None if the window is maximized or has a part of the screen, because then
 /// Windows gives it its size back, under the pointer, as soon as it moves.
-fn on_screen(hwnd: HWND, (x, y): (f64, f64)) -> Option<POINT> {
+fn on_screen(hwnd: HWND, held: (f64, f64)) -> Option<POINT> {
     let size = |rect: RECT| (rect.right - rect.left, rect.bottom - rect.top);
     let mut now = RECT::default();
     unsafe { GetWindowRect(hwnd, &mut now) }.ok()?;
     if size(now) != size(placement(hwnd)?.rcNormalPosition) {
         return None;
     }
+    point_of(hwnd, held)
+}
+
+fn point_of(hwnd: HWND, (x, y): (f64, f64)) -> Option<POINT> {
     let away = |css: f64| (css * scale(hwnd)).round() as i32;
     let mut at = POINT { x: away(x), y: away(y) };
     unsafe { ClientToScreen(hwnd, &mut at) }.as_bool().then_some(at)
+}
+
+/// Puts it with this point of its page under the pointer again, wherever the pointer went without it.
+pub fn bring_under(window: &WebviewWindow, held: (f64, f64)) {
+    // On a screen with another scale the window changes its size by itself, once.
+    for _ in 0..2 {
+        if let Some(at) = window.hwnd().ok().and_then(|hwnd| point_of(hwnd, held)) {
+            catch_up(window, at);
+        }
+    }
 }
 
 /// Moves it by what the pointer has moved since it was there. On a busy PC that is a lot while a window is being shown.
@@ -386,6 +402,7 @@ pub fn on_event(window: &tauri::Window, event: &WindowEvent) {
 /// What a window leaves when it goes, also when nobody could ask about its documents.
 fn gone(app: &AppHandle, label: &str) {
     snap::remove(label);
+    joining::window_gone(label);
     app.state::<Parcels>().window_gone(label);
     app.state::<Arc<Store>>().abandon(label);
     windows(app).all().retain(|w| w.label != label);
@@ -404,6 +421,7 @@ fn reset(window: &WebviewWindow) {
     guard(window, false);
     close_seen(window);
     snap::remove(label);
+    joining::page_gone(label);
 }
 
 pub fn guard(window: &WebviewWindow, guarded: bool) {

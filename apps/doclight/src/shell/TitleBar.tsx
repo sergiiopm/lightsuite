@@ -1,14 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { backend, type RecentFile } from "@/app/backend";
 import { closeDocument, newDocument, openPaths } from "@/app/files";
+import { guest, setSpot } from "@/app/guest";
 import { t, useLanguage } from "@/app/i18n";
-import { activate, documents, moveDocument, type DocumentView } from "@/app/session";
+import { activate, documents, getDocument, moveDocument, type DocumentView } from "@/app/session";
 import { edition, product } from "@/app/product";
 import { useStore } from "@/app/store";
 import { otherWindows } from "@/app/window-list";
 import { sendDocument } from "@/app/windows";
 import { Icon, IconButton, Menu, MenuItem, MenuLabel, MenuSeparator, Popover } from "@/ui";
 import { Mark } from "@/ui/Mark";
+import { modals } from "@/ui/modal";
 import { FileName } from "./FileName";
 import { CommandItem, shortcutOf } from "./Tool";
 
@@ -44,8 +46,30 @@ function AppMenu() {
   );
 }
 
-/** How far out of the bar a tab becomes a window. */
+/** How far out of the bar a tab becomes a window. The same as to take one out again that came from another window, in `joining.rs`. */
 const AWAY = 24;
+
+const MOVES = "transform 160ms cubic-bezier(.77, 0, .175, 1)";
+const isStill = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+interface Box { left: number; width: number }
+const clamp = (value: number, least: number, most: number) => Math.max(least, Math.min(most, value));
+
+const middle = ({ left, width }: Box) => left + width / 2;
+
+/** Moves a tab by `dx` and the others out of its way, for it to be the one number `to`. */
+function slide(items: HTMLElement[], boxes: Box[], from: number, dx: number, to: number): void {
+  const { width } = boxes[from];
+  const still = isStill();
+  items.forEach((item, index) => {
+    if (index === from) item.style.transform = `translateX(${dx}px)`;
+    else {
+      const shift = index > from && index <= to ? -width : index < from && index >= to ? width : 0;
+      item.style.transition = still ? "" : MOVES;
+      item.style.transform = shift ? `translateX(${shift}px)` : "";
+    }
+  });
+}
 
 /**
  * Follows the pointer one to one and moves the other tabs out of the way. Pulled out of the bar it goes on in a window
@@ -68,7 +92,7 @@ function useReorder() {
     if (pointerType !== "mouse" || items.length < 2 || Math.max(bar.top - y, y - bar.bottom, -x, x - innerWidth) <= AWAY) return false;
     clear();
     // There it is the first tab, and the pointer has it by the same place.
-    void sendDocument(key, { held: { x: bar.left + start.x - boxes[from].left, y: start.y } });
+    void sendDocument(key, { held: { x: bar.left + start.x - boxes[from].left, y: start.y, name: getDocument(key)?.view.title ?? "" } });
     return true;
   };
   return {
@@ -94,7 +118,7 @@ function useReorder() {
         if (items.length < 2) {
           if (Math.hypot(x - now.x, y - now.y) < 5) return;
           clear();
-          return void backend.drag({ x: now.x, y: now.y });
+          return void backend.drag({ x: now.x, y: now.y, name: getDocument(now.key)?.view.title ?? "" });
         }
       }
       if (pullOut(event)) return;
@@ -104,18 +128,10 @@ function useReorder() {
         now.moving = true;
         event.currentTarget.toggleAttribute("data-dragging", true);
       }
-      const center = box.left + box.width / 2 + dx;
-      now.to = boxes.reduce((found, other, index) => (index < from ? center < other.left + other.width / 2 && index < found ? index : found
-        : index > from && center > other.left + other.width / 2 ? index : found), from);
-      const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-      items.forEach((item, index) => {
-        if (index === from) item.style.transform = `translateX(${dx}px)`;
-        else {
-          const shift = index > from && index <= now.to ? -box.width : index < from && index >= now.to ? box.width : 0;
-          item.style.transition = still ? "" : "transform 160ms cubic-bezier(.77, 0, .175, 1)";
-          item.style.transform = shift ? `translateX(${shift}px)` : "";
-        }
-      });
+      const center = middle(box) + dx;
+      now.to = boxes.reduce((found, other, index) => (index < from ? center < middle(other) && index < found ? index : found
+        : index > from && center > middle(other) ? index : found), from);
+      slide(items, boxes, from, dx, now.to);
     },
     onPointerUp(event: ReactPointerEvent<HTMLElement>) {
       const now = drag.current;
@@ -128,6 +144,101 @@ function useReorder() {
   };
 }
 
+/** From here to each end of the bar, it scrolls towards the tabs that are out of sight. */
+const EDGE = 36;
+
+/**
+ * The tab of another window that the mouse has over this bar. Its document is not here yet: the tab is drawn after the
+ * others, goes with the pointer one to one, and they leave it the place where it would stay. The pointer comes from
+ * Rust, because the mouse belongs to the other window.
+ */
+function useGuest(row: RefObject<HTMLDivElement | null>, list: DocumentView[]): string | null {
+  const name = useStore(guest, (value) => value?.name ?? null);
+  const turn = useStore(guest, (value) => value?.turn);
+  useLayoutEffect(() => {
+    if (turn === undefined) return;
+    const bar = row.current!;
+    const items = [...bar.querySelectorAll<HTMLElement>(".tab")];
+    const from = items.length - 1;
+    const tab = items[from];
+    // Without what they are being moved by, and from the start of the bar however it is scrolled.
+    const boxes = items.map(({ offsetLeft, offsetWidth }): Box => ({ left: offsetLeft - items[0].offsetLeft, width: offsetWidth }));
+    let frame = 0;
+    const place = () => {
+      const { x, held, dropped } = guest.get()!;
+      const dx = clamp(x - held + bar.scrollLeft - boxes[from].left, -boxes[from].left, 0);
+      // By its start, because a wide tab never has its middle before that of a narrow one.
+      const to = boxes.filter((box, index) => index < from && middle(box) < boxes[from].left + dx).length;
+      slide(items, boxes, from, dx, to);
+      setSpot(to);
+      if (!dropped) return;
+      // To its place, where it waits for its document.
+      tab.style.transition = isStill() ? "" : MOVES;
+      tab.style.transform = to === from ? "" : `translateX(${boxes[to].left - boxes[from].left}px)`;
+    };
+    /** How much past the start of an edge the pointer is, while there is something to scroll there. */
+    const pull = () => {
+      const { x, dropped } = guest.get()!;
+      const { left, right } = bar.getBoundingClientRect();
+      const past = clamp(x < left + EDGE ? x - left - EDGE : x > right - EDGE ? x - right + EDGE : 0, -EDGE, EDGE);
+      const isAtEnd = past < 0 ? bar.scrollLeft <= 0 : bar.scrollLeft >= bar.scrollWidth - bar.clientWidth - 1;
+      return dropped || isAtEnd ? 0 : past;
+    };
+    const scroll = (since: number, from: number) => {
+      frame = requestAnimationFrame((now) => {
+        frame = 0;
+        const past = guest.get() ? pull() : 0;
+        if (!past) return;
+        // By time and not by frame, to go as fast on every screen.
+        const next = from + past * 14 * Math.min(0.05, Math.max(0, now - since) / 1000);
+        bar.scrollLeft = next;
+        place();
+        scroll(now, next);
+      });
+    };
+    const move = () => {
+      if (!guest.get()) return;
+      place();
+      if (!frame && pull()) scroll(performance.now(), bar.scrollLeft);
+    };
+    move();
+    void backend.guestShown().catch(() => undefined);
+    const stop = guest.subscribe(move);
+    return () => {
+      stop();
+      cancelAnimationFrame(frame);
+      // If it stays, or another one came or went, each tab is already where it is seen. If not, they go back.
+      const instant = documents.get().list !== list;
+      for (const item of items) {
+        if (instant) item.style.transition = "";
+        item.style.transform = "";
+      }
+    };
+  }, [turn, list]);
+  return name;
+}
+
+/** Tells Rust where a tab can be let go: from the first one to the buttons of the window. Not under a dialog. */
+function useBar(row: RefObject<HTMLDivElement | null>): void {
+  useEffect(() => {
+    const send = () => {
+      const title = row.current!.parentElement!;
+      const { top, bottom } = title.getBoundingClientRect();
+      const x = row.current!.getBoundingClientRect().left;
+      const width = title.querySelector(".window-buttons")!.getBoundingClientRect().left - x;
+      void backend.setBar(modals.get() ? null : { x, y: top, width, height: bottom - top }).catch(() => undefined);
+    };
+    send();
+    const stop = modals.subscribe(send);
+    const watch = new ResizeObserver(send);
+    watch.observe(document.documentElement);
+    return () => {
+      stop();
+      watch.disconnect();
+    };
+  }, []);
+}
+
 function Tabs() {
   const { list, active } = useStore(documents);
   const others = useStore(otherWindows);
@@ -135,6 +246,8 @@ function Tabs() {
   const [crowded, setCrowded] = useState(false);
   const [menu, setMenu] = useState<{ key: string; x: number; y: number } | null>(null);
   const reorder = useReorder();
+  const guestName = useGuest(row, list);
+  useBar(row);
   useLayoutEffect(() => {
     const element = row.current!;
     const check = () => setCrowded(element.scrollWidth > element.clientWidth + 1);
@@ -160,6 +273,7 @@ function Tabs() {
         {list.map((view) => (
           <Tab key={view.key} view={view} selected={view.key === active} reorder={reorder} onMenu={(x, y) => setMenu({ key: view.key, x, y })} />
         ))}
+        {guestName !== null && <div className="tab" data-dragging data-guest aria-hidden><FileName className="tab-name" name={guestName} /><span className="tab-end" /></div>}
       </div>
       {crowded && (
         <Menu label={t("shell.allTabs")} className="tabs-menu" trigger={(props) => <IconButton label={t("shell.allTabs")} caret className="tabs-all" {...props} />}>

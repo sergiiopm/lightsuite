@@ -152,6 +152,12 @@ export const native: Backend = {
   onDocumentSent: (listener) => on("document-sent", listener),
   showDocument: (id) => call("show_document", { id }),
   onShowDocument: (listener) => on("show-document", listener),
+  setBar: (area) => call("window_bar", { area: area && { x: area.x, y: area.y, width: area.width, height: area.height } }),
+  onGuest: (listener) => on("guest", listener),
+  guestShown: () => call("guest_shown"),
+  onJoin: (listener) => on("join", listener),
+  takeJoin: () => call("take_join"),
+  joinEnded: () => call("join_ended"),
 
   setTitle: (title, document) => call("window_title", { title, document }),
   product: async () => {

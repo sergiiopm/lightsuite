@@ -7,6 +7,7 @@ mod disk;
 mod documents;
 mod drawings;
 mod error;
+mod joining;
 mod leftover;
 mod media;
 mod moving;
@@ -200,6 +201,10 @@ pub fn run() {
             commands::window_destroy,
             commands::window_drag,
             commands::window_maximize_button,
+            commands::window_bar,
+            commands::guest_shown,
+            commands::take_join,
+            commands::join_ended,
         ])
         .run(context)
         .expect("error while running Doclight");

@@ -7,6 +7,7 @@ import { styleName } from "@/app/style-names";
 import { applyStyle, getOutline, run } from "@/editor/core";
 import { searchBy } from "@/features/palette/search";
 import { synonymsOf } from "@/features/palette/synonyms";
+import { closeModal, showModal } from "@/ui/modal";
 import { paletteOpen } from "./commands";
 import { execute, stateOf } from "./context";
 import { gallery } from "./format";
@@ -41,9 +42,9 @@ function PaletteDialog() {
 
   useEffect(() => {
     const element = dialog.current!;
-    element.showModal();
+    showModal(element);
     return () => {
-      element.close();
+      closeModal(element);
       activeEditor()?.view.focus();
       // After the focus is back, so the command works on the selection of the document.
       const entry = chosen.current;

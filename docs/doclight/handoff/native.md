@@ -7,7 +7,8 @@
 - **Its installer takes the place of the beta** (`windows/hooks.nsh`), and the line of the beta in the list of Windows goes the last. While it is there, the launcher runs the installer again.
   Tried in a new Windows 11 with everything chosen, pinned and not saved, cut halfway, with the exe of the beta in use, by hand with the beta open, and over 0.2.6.
 - **1.0.1** is 1.0 without the keys of the browser, with which what was not saved could be lost (see *How it works*).
-- **1.1.0** has several windows. A tab pulled out of the bar has its own, and goes on in it with its unsaved changes and with what can be undone (see *How it works*).
+- **1.1.0** has several windows. A tab pulled out of the bar has its own, and goes on in it with its unsaved changes and with what can be undone.
+  A window taken by its only tab to the bar of another one joins it, in the place where the pointer is (see *How it works*).
 - The exe and the installer are in `doclight-candidate-1.0.1`, next to the other worktrees.
 - **Updating a table of contents keeps its levels** (e5d00aa). `tocLevels` answers with the range of its `\o`, or the deepest of its `\t`, or all nine. A new table takes three. Other levels chosen in the dialog are written in the instruction.
 - **Memory of the page tests.** In beta 8 they lost some processes for lack of memory with four at a time, and three files among them were never named nor repeated, so the READY of the script was not whole.
@@ -120,6 +121,15 @@ adding a word to the dictionary, network drives, and the Snap Layouts menu with 
   Windows carries it from there, as if it were held by its bar, so the edges that divide the screen and the other screens work by themselves. If the button is already up, the window stays whole on that screen.
   All of a quick pull can come to the page as one release out of the bar, with no move before it.
   Tried with a real mouse in a new Windows 11, on one screen. Its place on two is a test with hidden windows, on the screens that the PC has.
+- **A window that joins another one** (`src/joining.rs`, `useGuest` in `src/shell/TitleBar.tsx`). It has to be held by its only tab. By the free room of its bar it only moves.
+  When the pointer gets to the bar of another window, `WM_CANCELMODE` ends the move of Windows, which would maximize it or give it half of the screen at the edges. From there Rust
+  follows the pointer, the page of the other window draws the tab in its place, and the one in the hand is cloaked (`DWMWA_CLOAK`), which leaves it the keys and the mouse.
+  24 pixels out of the bar, as far as to pull a tab out, Windows carries it again.
+- **It joins when the button is up, and not before.** Until then no document has moved, so that leaving, Esc, or a window that closes have nothing to bring back, and a long document is not
+  written down each time that it goes by. Then its page sends it as the menu of the tab does (`join` in `src/app/windows.ts`). If it does not arrive, its window is seen again with it.
+- Each page says where its bar is (`setBar`), and says that it has none under a dialog, because a document that came while it asks whether to close would close with the rest.
+  The window in front at the pointer is the one that counts. Those of Windows itself that are always on top do not, as its offer to divide the screen.
+  A window is cloaked only once the other page says that it has drawn the tab, so that one that hangs never leaves a document out of sight.
 - **Images** go through `http://doclight-media.localhost`, never as base64.
 - **Changes on disk**: date and size every 2 s, which also works on network and cloud folders. `reload(id)`
   returns the document again with a new id, and leaves the old one open if the file cannot be read.

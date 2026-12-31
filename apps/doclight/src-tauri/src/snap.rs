@@ -19,10 +19,10 @@ const CLASS: PCWSTR = w!("DoclightMaximizeButton");
 /// In CSS pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 pub struct Area {
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
 }
 
 struct Button {

@@ -117,6 +117,23 @@ export interface Point {
   y: number;
 }
 
+/** A window that the mouse has by its tab: where, and the name of its document. */
+export interface Held extends Point {
+  name: string;
+}
+/** A window that the mouse has over the bar of this one. */
+export interface Guest {
+  name: string;
+  /** The pointer, in this page. */
+  x: number;
+  /** Where the pointer has the tab, which has the same place in every page when it is the only one. */
+  held: number;
+  /** Another number each time that one comes in. */
+  turn: number;
+  /** The button is up, and its document comes. */
+  dropped: boolean;
+}
+
 export interface FileFilter {
   name: string;
   extensions: string[];
@@ -268,7 +285,7 @@ export interface Backend {
    * that the mouse pulls out: the point of the new page where the pointer has to be. The window follows it until the
    * button is up.
    */
-  openWindow(held?: Point): Promise<string>;
+  openWindow(held?: Held): Promise<string>;
   /** That document does not go, and the window closes. */
   giveUpWindow(label: string): Promise<void>;
   /**
@@ -287,6 +304,18 @@ export interface Backend {
   showDocument(id: string): Promise<boolean>;
   /** Another window asks this one to show one of its documents. */
   onShowDocument(listener: (id: string) => void): Unlisten;
+  /** Where the tabs of other windows can be let go, and null while they cannot. Send it again when it moves. */
+  setBar(area: ButtonArea | null): Promise<void>;
+  /** At each move of a window that the mouse has over the bar, and null when it goes away or its document does not come. */
+  onGuest(listener: (guest: Guest | null) => void): Unlisten;
+  /** Its tab is in the bar, so its window is not needed in sight. */
+  guestShown(): Promise<void>;
+  /** The mouse let go of this window over the bar of another one. */
+  onJoin(listener: () => void): Unlisten;
+  /** The window that this one has to give its document to, once, and null if there is none. */
+  takeJoin(): Promise<string | null>;
+  /** This window is not going away: its document did not go, or there are others. */
+  joinEnded(): Promise<void>;
 
   // Window
   /** `document` is its name alone, for the other windows. */
@@ -296,7 +325,7 @@ export interface Backend {
   minimize(): Promise<void>;
   toggleMaximize(): Promise<void>;
   /** The mouse, whose button is down, moves the window from now on. It has it by this point of the page, though it is already a bit further. */
-  drag(held: Point): Promise<void>;
+  drag(held: Held): Promise<void>;
   /** Same as the close button: goes through `onCloseRequested`. */
   requestClose(): Promise<void>;
   /** Return false to keep the window open. Without a listener it closes. */

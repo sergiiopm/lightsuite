@@ -17,6 +17,7 @@ use crate::disk;
 use crate::documents::{Edited, Format, Opened, Recovery, Saved, Snapshot, Store};
 use crate::error::{Code, Error, Result};
 use crate::media::percent_decode;
+use crate::joining::{self, Held};
 use crate::moving;
 use crate::office_fonts::{Found, OfficeFonts};
 use crate::page::{self, Drops};
@@ -398,17 +399,9 @@ fn color(text: &str) -> Option<Color> {
     Some(Color(part(1)?, part(3)?, part(5)?, 255))
 }
 
-/// A point of its page.
-#[derive(Deserialize)]
-pub struct Point {
-    x: f64,
-    y: f64,
-}
-
 /// Opens a window for a document that `send_document` gives it later, and answers with its label.
 #[tauri::command]
-pub async fn open_window(held: Option<Point>, background: String, window: WebviewWindow) -> Result<String> {
-    let held = held.map(|Point { x, y }| (x, y));
+pub async fn open_window(held: Option<Held>, background: String, window: WebviewWindow) -> Result<String> {
     work(move || moving::open(window.app_handle(), window.label(), held, color(&background))).await
 }
 
@@ -518,8 +511,8 @@ pub async fn window_destroy(window: WebviewWindow) -> Result<()> {
 
 /// By its only tab. Windows carries it until the button is up.
 #[tauri::command]
-pub fn window_drag(held: Point, window: WebviewWindow) -> Result<()> {
-    window::drag(&window, (held.x, held.y)).map_err(Error::unknown)
+pub fn window_drag(held: Held, window: WebviewWindow) -> Result<()> {
+    window::drag(&window, held).map_err(Error::unknown)
 }
 
 /// Commands that are not `async` run on the main thread, which owns the button.
@@ -531,4 +524,29 @@ pub fn window_maximize_button(area: Option<snap::Area>, app: AppHandle, window: 
     };
     let scale = window.scale_factor().map_err(Error::unknown)?;
     snap::set(&app, window.label(), window.hwnd().map_err(Error::unknown)?, scale, area).map_err(Error::unknown)
+}
+
+/// Where the page takes tabs that come from other windows. None while it cannot, as under a question.
+#[tauri::command]
+pub fn window_bar(area: Option<snap::Area>, window: WebviewWindow) -> Result<()> {
+    joining::set_bar(window.label(), window.hwnd().map_err(Error::unknown)?, area);
+    Ok(())
+}
+
+/// The tab that the mouse has over this window is in its bar.
+#[tauri::command]
+pub fn guest_shown(window: WebviewWindow) {
+    joining::guest_shown(window.label());
+}
+
+/// The window that this one was let go over, once.
+#[tauri::command]
+pub fn take_join(window: WebviewWindow) -> Option<String> {
+    joining::take(window.label())
+}
+
+/// This window is not going away.
+#[tauri::command]
+pub fn join_ended(window: WebviewWindow) {
+    joining::end(window.label());
 }

@@ -1,6 +1,6 @@
 /** A document that goes to another window. Each page is one, and the test carries what they send, as Rust does in the app. */
 import type { Page } from "playwright";
-import { afterAll, beforeAll, it, vi } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { openApp } from "./driver";
 import { startSession, type Session } from "./session";
 
@@ -155,7 +155,7 @@ it.concurrent("a tab pulled out of the bar goes to a window under the pointer, a
   expect(await app.tabs()).toHaveLength(3);
   await page.mouse.move(x, bar.y + bar.height + 40, { steps: 4 });
   await expect.poll(app.tabs).toEqual(["50-contract-es", "52-long-report-es"]);
-  await expect.poll(() => sent(page).then((parcel) => parcel?.held)).toEqual({ x: bar.x + 30, y });
+  await expect.poll(() => sent(page).then((parcel) => parcel?.held)).toEqual({ x: bar.x + 30, y, name: "04-chatgpt.md" });
   await page.mouse.up();
   expect(await page.locator(".tab[data-dragging]").count()).toBe(0);
   // While the mouse carries the window it is still over the tab, and that is not to ask what the tab is.
@@ -255,4 +255,147 @@ it.concurrent("the language, the theme and the colors used are those of every wi
   expect(await zoom(page)).toContain("110");
   expect(await zoom(other)).toContain("100");
   expect(errors).toEqual([]);
+});
+
+/** A window that the mouse has over the bar, with its tab held 30 pixels from its start. */
+const bring = (page: Page, x: number, more: { turn?: number; dropped?: boolean; name?: string } = {}) => page.evaluate((guest) => {
+  const { left } = document.querySelector(".tabs")!.getBoundingClientRect();
+  window.doclight!.bring({ name: "04-chatgpt.md", held: left + 30, turn: 1, dropped: false, ...guest });
+}, { x, ...more });
+const guestTab = (page: Page) => page.locator(".tab[data-guest]");
+/** What another window sends when it is let go over the bar of this one. */
+async function letGo(name = "04-chatgpt.md") {
+  const { page, app, errors } = await openApp(session, [name]);
+  await page.keyboard.type("Hola ");
+  await page.evaluate(() => window.doclight!.join("main"));
+  await expect.poll(() => page.evaluate(() => window.doclight!.sent.length)).toBe(1);
+  await expect.poll(() => app.log().then((log) => log.includes("requestClose"))).toBe(true);
+  expect(errors).toEqual([]);
+  const parcel = await sent(page);
+  await page.context().close();
+  return parcel;
+}
+const boxes = (page: Page) => page.locator("[role=tab]").evaluateAll((all) => all.map((one) => one.getBoundingClientRect().toJSON() as DOMRect));
+
+it.concurrent("a window over the bar is seen as a tab under the pointer, and stays where the others make room", async ({ expect }) => {
+  const parcel = await letGo();
+  expect(parcel.to).toBe("main");
+  for (const place of [0, 1, 2]) {
+    const { page, app, errors } = await openApp(session, ["50-contract-es.docx", "52-long-report-es.docx"]);
+    const before = await boxes(page);
+    const x = [before[0].left + 32, before[1].left + 32, before[1].right + 200][place];
+    await bring(page, x);
+    await expect.poll(app.log).toContain("guestShown");
+    const tab = (await guestTab(page).boundingBox())!;
+    // One to one with the pointer, by the place where it was taken, and never further than the last place.
+    expect(tab.x).toBeCloseTo(Math.min(x - 30, before[1].right), 0);
+    expect(await page.locator("[role=tab]").count()).toBe(2);
+    await bring(page, x, { dropped: true });
+    await page.waitForTimeout(250);
+    const seen = (await guestTab(page).boundingBox())!;
+    const others = await boxes(page);
+    await page.evaluate((value) => window.doclight!.receive(value), parcel);
+    const names = ["50-contract-es", "52-long-report-es"].toSpliced(place, 0, "04-chatgpt.md");
+    await expect.poll(app.tabs).toEqual(names);
+    expect(await guestTab(page).count()).toBe(0);
+    expect(await app.activeTab()).toBe("04-chatgpt.md");
+    expect(await app.dirty()).toBe(true);
+    // Nothing moves when its document comes, apart from the name of the one that is not chosen any more.
+    const after = await boxes(page);
+    expect(Math.abs(after[place].left - seen.x)).toBeLessThan(12);
+    expect(after.length).toBe(others.length + 1);
+    expect(await page.locator("[role=tab]").evaluateAll((all) => all.every((one) => !(one as HTMLElement).style.transform))).toBe(true);
+    await page.keyboard.type("y sigue ");
+    expect(await has(page, "Hola y sigue ")).toBe(true);
+    expect(errors).toEqual([]);
+    await page.context().close();
+  }
+});
+
+it.concurrent("a window that leaves the bar leaves it as it was, and can come back", async ({ expect }) => {
+  const { page, app, errors } = await openApp(session, ["50-contract-es.docx", "52-long-report-es.docx"]);
+  const before = await boxes(page);
+  await bring(page, before[0].left + 32);
+  await guestTab(page).waitFor();
+  await page.waitForTimeout(250);
+  expect((await boxes(page))[0].left).toBeGreaterThan(before[0].left + 80);
+  await page.evaluate(() => window.doclight!.bring(null));
+  await expect.poll(() => guestTab(page).count()).toBe(0);
+  await expect.poll(() => boxes(page)).toEqual(before);
+  await bring(page, before[1].right, { turn: 2 });
+  await guestTab(page).waitFor();
+  expect((await app.log()).filter((line) => line === "guestShown")).toHaveLength(2);
+  // A tab of this window closes meanwhile.
+  await page.evaluate(() => window.doclight!.openFiles(["01-simple.txt"]));
+  await expect.poll(app.tabs).toHaveLength(4);
+  expect(await app.tabs()).toEqual(["50-contract-es", "52-long-report-es", "01-simple.txt", "04-chatgpt.md"]);
+  await page.evaluate(() => window.doclight!.bring(null));
+  await expect.poll(app.tabs).toEqual(["50-contract-es", "52-long-report-es", "01-simple.txt"]);
+  expect(errors).toEqual([]);
+});
+
+it.concurrent("a full bar scrolls to the place that is wanted", async ({ expect }) => {
+  const parcel = await letGo();
+  const files = ["50-contract-es.docx", "52-long-report-es.docx", "51-proposal-en.docx", "30-comments-threads-en.docx", "01-simple.txt"];
+  const { page, app, errors } = await openApp(session, files);
+  await page.setViewportSize({ width: 620, height: 600 });
+  const bar = page.locator(".tabs");
+  const scrolled = () => bar.evaluate((element) => element.scrollLeft);
+  await page.waitForTimeout(200);
+  const { x: left, width } = (await bar.boundingBox())!;
+  expect(await bar.evaluate((element) => element.scrollWidth > element.clientWidth + 100)).toBe(true);
+  await bar.evaluate((element) => { element.scrollLeft = 9999; });
+  expect(await scrolled()).toBeGreaterThan(50);
+  // The hand still moves a little all the time, and that does not stop it.
+  for (let step = 0; step < 60 && await scrolled() > 0; step += 1) {
+    await bring(page, left + 4 + (step % 2));
+    await page.waitForTimeout(30);
+  }
+  expect(await scrolled()).toBe(0);
+  await bring(page, left + 31, { dropped: true });
+  await page.evaluate((value) => window.doclight!.receive(value), parcel);
+  await expect.poll(() => app.tabs().then((tabs) => tabs[0])).toBe("04-chatgpt.md");
+  // To the other end, with the hand still.
+  await bring(page, left + width - 4, { turn: 2, name: "otro" });
+  await expect.poll(() => bar.evaluate((element) => element.scrollWidth - element.clientWidth - element.scrollLeft), { timeout: 4000 }).toBeLessThan(2);
+  expect(errors).toEqual([]);
+});
+
+it.concurrent("takes no tabs under a dialog, and a notice does not matter", async ({ expect }) => {
+  const { page, errors } = await openApp(session, ["50-contract-es.docx"]);
+  const bar = () => page.evaluate(() => window.doclight!.bar);
+  const tabs = (await page.locator(".tabs").boundingBox())!;
+  const buttons = (await page.locator(".window-buttons").boundingBox())!;
+  await expect.poll(bar).toEqual({ x: tabs.x, y: 0, width: buttons.x - tabs.x, height: tabs.height });
+  await page.evaluate(() => window.doclight!.changeOnDisk({ id: "browser-2", kind: "changed" }));
+  await page.locator(".notice").waitFor();
+  expect(await bar()).not.toBeNull();
+  await page.keyboard.press("Control+k");
+  await expect.poll(bar).toBeNull();
+  await page.keyboard.press("Escape");
+  await expect.poll(bar).not.toBeNull();
+  await page.setViewportSize({ width: 900, height: 700 });
+  await expect.poll(() => bar().then((area) => area?.width)).toBe(buttons.x - tabs.x - 540);
+  expect(errors).toEqual([]);
+});
+
+it.concurrent("a window whose document does not go is seen again with it", async ({ expect }) => {
+  const { page, app } = await openApp(session, ["04-chatgpt.md"]);
+  await page.keyboard.type("Hola ");
+  await app.fail("sendDocument", "unknown");
+  await page.evaluate(() => window.doclight!.join("w2"));
+  await expect.poll(app.log).toContain("joinEnded");
+  expect(await app.log()).not.toContain("requestClose");
+  await page.keyboard.type("y adiós ");
+  expect(await has(page, "Hola y adiós ")).toBe(true);
+  // An empty one goes too, and takes no place of another.
+  const empty = await openApp(session);
+  await empty.page.evaluate(() => window.doclight!.join("main"));
+  await expect.poll(() => empty.app.log().then((log) => log.includes("requestClose"))).toBe(true);
+  const other = await openApp(session);
+  await bring(other.page, 400, { dropped: true });
+  await guestTab(other.page).waitFor();
+  await other.page.evaluate((value) => window.doclight!.receive(value), await sent(empty.page));
+  await expect.poll(other.app.tabs).toHaveLength(2);
+  expect(other.errors).toEqual([]);
 });

@@ -23,6 +23,8 @@ export interface Parcel extends DocxContent {
   place: number;
   /** The mouse is carrying it in its new window. */
   held?: boolean;
+  /** The mouse let go of it over the bar, where its tab is waiting. */
+  joins?: boolean;
   notices: Pick<Notice, "tag" | "tone" | "text">[];
 }
 
@@ -47,12 +49,12 @@ export function pack(target: OpenDocument, place: number): Parcel {
 }
 
 /** Puts it in this window, as it was in the other one. */
-export function unpack({ file, text, preserved, body, parts, saved, touched, state, place, notices: said }: Parcel, replace?: string): OpenDocument {
+export function unpack({ file, text, preserved, body, parts, saved, touched, state, place, notices: said }: Parcel, where: { replace?: string; index?: number } = {}): OpenDocument {
   const { title, external, format, ...rest } = file;
   const shared = { ...rest, name: "", recovered: false };
   const opened = (format === "docx" ? { ...shared, format, body, parts, preserved } : { ...shared, format, text: "", ...text }) as OpenedFile;
   const target = addDocument(opened, {
-    title, replace,
+    title, ...where,
     arrival: {
       body, parts, touched,
       settle({ view }) {
