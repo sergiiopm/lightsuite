@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 
 const APPS = {
   doclight: ["doclight-candidate-1.0.0", "b242b3b90268ac5c0430aef2457d1cacd7565f32cd58791f30d5240e37be8b01"],
-  sheetlight: ["sheetlight-candidate-beta9", "631a333991f8ce8ec535b496ba3b067950f3b0f0a7c115cb66a755a828cfd993"],
+  sheetlight: ["sheetlight-candidate-beta9", "25d33f9f2f5c97e69e7dc902fa79d77a500fb4a8a552dd294b857adbb31cd120"],
   slidelight: ["slidelight-candidate-beta4", "fa4d09cedeefdf1a9ee707ca041699440d6510aaa327caae33fc692c18e5ca15"],
   prooflight: ["prooflight-candidate-beta7", "636ede7550f8663c9493d6917bb6bb3efc4d98f2f0e2c4d72590f5a1c40dba10"],
 };
