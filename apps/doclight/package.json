@@ -1,7 +1,7 @@
 {
   "name": "doclight",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "A lightweight, minimal local document editor for Windows",
   "author": "sergiiopm",
   "license": "MIT",

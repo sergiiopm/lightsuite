@@ -21,7 +21,17 @@ function read(): Prefs {
   }
 }
 export const prefs = createStore<Prefs>(read());
+let isTheirs = false;
+/** The colors and fonts used in another window. The zoom and the view are of each one. */
+if (typeof window !== "undefined") window.addEventListener("storage", ({ key }) => {
+  if (key !== STORAGE) return;
+  const { recentColors, recentFonts } = read();
+  isTheirs = true;
+  prefs.set((value) => ({ ...value, recentColors, recentFonts }));
+  isTheirs = false;
+});
 prefs.subscribe(() => {
+  if (isTheirs) return;
   try {
     localStorage.setItem(STORAGE, JSON.stringify(prefs.get()));
   } catch {

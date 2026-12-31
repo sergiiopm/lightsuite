@@ -16,6 +16,7 @@ export const es = {
   pdfFailed: "No se ha creado el PDF. {reason}",
   printFailed: "No se ha podido imprimir. {reason}",
   linkFailed: "No se ha abierto el enlace. {reason}",
+  moveFailed: "{name} no se ha podido llevar a otra ventana. {reason}",
   imageFailed: "No se ha añadido la imagen. {reason}",
   exported: "Se ha creado {name}. Sigues trabajando en el documento de antes.",
   pdfDone: "Se ha creado {name}",

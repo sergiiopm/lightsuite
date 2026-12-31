@@ -8,6 +8,7 @@
 //!   what the button says it is to Windows, 9 being a maximize button.
 //! - `window`: place, visibility and whether it is maximized.
 //! - `close`: what Alt+F4 does.
+//! - `in <text>|<any of those above, or key>`: the same, in the window with that text in its title.
 //! - `key <number>`: a key pressed for real, by its number in Windows. The browser hears it as well, and not
 //!   only the page, as with the keys that Playwright sends.
 //! - `windows`: class and title of every visible window, separated by `|`.
@@ -69,8 +70,10 @@ fn windows_of(desktop: HDESK) -> Vec<Found> {
     list
 }
 
-fn main_window(desktop: HDESK, pid: u32) -> Option<HWND> {
-    windows_of(desktop).into_iter().find(|w| w.pid == pid && w.class == "Tauri Window").map(|w| w.hwnd)
+/// The one with this text in its title, which any has if it is empty.
+fn main_window(desktop: HDESK, pid: u32, title: &str) -> Option<HWND> {
+    let is_it = |w: &Found| w.pid == pid && w.class == "Tauri Window" && text(|b| unsafe { GetWindowTextW(w.hwnd, b) }).contains(title);
+    windows_of(desktop).into_iter().find(is_it).map(|w| w.hwnd)
 }
 
 /// The box for the name, which the dialogs to save, to open and to choose a folder keep in different places.
@@ -365,7 +368,8 @@ fn main() -> windows::core::Result<()> {
             println!("{}", dialog(desktop, &line).unwrap_or_else(|| "none".into()));
             continue;
         }
-        let window = main_window(desktop, process.dwProcessId);
+        let (title, line) = line.strip_prefix("in ").and_then(|l| l.split_once('|')).unwrap_or(("", &line));
+        let window = main_window(desktop, process.dwProcessId, title);
         println!("{}", window.and_then(|w| answer(w, line.trim())).unwrap_or_else(|| "none".into()));
     }
     let _ = unsafe { TerminateProcess(process.hProcess, 0) };

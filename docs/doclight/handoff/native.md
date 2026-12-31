@@ -7,6 +7,7 @@
 - **Its installer takes the place of the beta** (`windows/hooks.nsh`), and the line of the beta in the list of Windows goes the last. While it is there, the launcher runs the installer again.
   Tried in a new Windows 11 with everything chosen, pinned and not saved, cut halfway, with the exe of the beta in use, by hand with the beta open, and over 0.2.6.
 - **1.0.1** is 1.0 without the keys of the browser, with which what was not saved could be lost (see *How it works*).
+- **1.1.0** has several windows. A tab pulled out of the bar has its own, and goes on in it with its unsaved changes and with what can be undone (see *How it works*).
 - The exe and the installer are in `doclight-candidate-1.0.1`, next to the other worktrees.
 - **Updating a table of contents keeps its levels** (e5d00aa). `tocLevels` answers with the range of its `\o`, or the deepest of its `\t`, or all nine. A new table takes three. Other levels chosen in the dialog are written in the instruction.
 - **Memory of the page tests.** In beta 8 they lost some processes for lack of memory with four at a time, and three files among them were never named nor repeated, so the READY of the script was not whole.
@@ -65,6 +66,7 @@ npx vitest run tests/app/backend.test.ts  the browser fallback
 node src-tauri/tests/app/native.mjs       every call of backend.ts in the real app
 cargo build --example hidden              once, from src-tauri, for the next one
 node src-tauri/tests/app/shell.mjs        the shipped interface: add --debug, or a group: files, window, keys, clipboard, restart, crash, twins, licenses
+node src-tauri/tests/app/windows.mjs      documents in several windows: add --debug, or a group: move, crash, many
 node src-tauri/tests/app/fonts.mjs        Aptos with the fonts of Office, without them, damaged, and by whole name: add --debug, or a group: aptos, missing, names, damaged
 node src-tauri/tests/app/output.mjs       PDF and printing with far, broken and 200 big pictures, what is not drawn, and the memory: add --debug
 node src-tauri/tests/app/selected.mjs     keys with a chart, a diagram, an embedded file or a block selected: add --debug
@@ -106,6 +108,18 @@ adding a word to the dictionary, network drives, and the Snap Layouts menu with 
 - **Crashes** (the same file): `ProcessFailed` loads the page again, or starts the app again if the browser died (0.4 to 0.7 s, once about 9 s
   with the PC busy). Any page load forgets the open documents and keeps their snapshots, so the page offers them.
   A panic in the engine is an error of that call.
+- **Windows** (`src/window.rs`). The one of the start is `main`, the others `w2`, `w3` and so on, each with its page, and all share the browser. A window costs about 100 MB.
+  Each document has a home, the window whose page has it, and only that one hears of its changes on disk, closes it or asks about it.
+  What is opened from outside goes to the window that was used last. A page that dies more than its times takes only its window away.
+- **A document that changes windows** (`src/moving.rs`, `src/app/windows.ts`). The page writes down all it knows of it (`src/app/carry.ts`): the text, what the file has, what can be
+  undone, the place and the notices. Rust hands that to the other page, which has it in its memory before the first one lets go. On its way the document has no home, so
+  that nothing that happens to either window closes it, and if nobody takes it in 30 seconds it comes back with a notice. Its images, its file and its recovery copy never move.
+- **What can be undone** is kept inside `prosemirror-history`, which gives out no way to read it (`src/editor/core/carry.ts`). If a new version of it changes, the document
+  arrives without what can be undone, and `tests/editor/carry.test.ts` fails.
+- **A tab pulled out of the bar** opens its window first, before its text is written down, which takes a while in a long document. The window is under the pointer and
+  Windows carries it from there, as if it were held by its bar, so the edges that divide the screen and the other screens work by themselves. If the button is already up, the window stays whole on that screen.
+  All of a quick pull can come to the page as one release out of the bar, with no move before it.
+  Tried with a real mouse in a new Windows 11, on one screen. Its place on two is a test with hidden windows, on the screens that the PC has.
 - **Images** go through `http://doclight-media.localhost`, never as base64.
 - **Changes on disk**: date and size every 2 s, which also works on network and cloud folders. `reload(id)`
   returns the document again with a new id, and leaves the old one open if the file cannot be read.

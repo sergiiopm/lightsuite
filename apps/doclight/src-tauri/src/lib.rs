@@ -9,6 +9,7 @@ mod drawings;
 mod error;
 mod leftover;
 mod media;
+mod moving;
 mod office_fonts;
 mod page;
 mod print_window;
@@ -21,15 +22,15 @@ mod window;
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
-use tauri::webview::PageLoadEvent;
-use tauri::{Emitter, Manager, WebviewWindowBuilder};
+use tauri::Manager;
 
 use allowed::Allowed;
 use commands::{JumpList, Startup};
 use documents::Store;
+use moving::Parcels;
 use office_fonts::OfficeFonts;
 use recent::RecentFiles;
 
@@ -54,7 +55,9 @@ fn watch_files(app: tauri::AppHandle, store: Arc<Store>) {
     std::thread::spawn(move || loop {
         std::thread::sleep(LOOK_FOR_CHANGES);
         for change in store.changes() {
-            let _ = app.emit("file-changed", change);
+            if let Some(home) = store.home(&change.id) {
+                window::tell(&app, &home, "file-changed", change);
+            }
         }
     });
 }
@@ -76,13 +79,13 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let data = own.clone().map_or_else(|| app.path().app_local_data_dir(), Ok)?;
     std::fs::create_dir_all(&data)?;
     let store = Arc::new(Store::new(data.join("recovery")));
-    let drops = Arc::new(page::Drops::default());
     let here = std::env::current_dir().unwrap_or_default();
     let arguments: Vec<String> = std::env::args_os().map(|a| a.to_string_lossy().into_owned()).collect();
     app.manage(store.clone());
-    app.manage(drops.clone());
+    app.manage(Parcels::new(store.clone()));
+    app.manage(Arc::new(page::Drops::default()));
     app.manage(Arc::new(RecentFiles::new(data.join("recent.json"))));
-    app.manage(window::WindowState::new(data.join("window.json")));
+    app.manage(window::Windows::new(data.clone()));
     let fonts = own.as_ref().and_then(|_| std::env::var_os(FONT_FOLDER)).map_or_else(OfficeFonts::default_folders, |folder| vec![folder.into()]);
     app.manage(Arc::new(OfficeFonts::new(fonts)));
     app.manage(JumpList(own.is_none()));
@@ -90,29 +93,18 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let allowed = Allowed::default();
     allowed.add(&files);
     app.manage(Arc::new(allowed));
-    app.manage(Startup(Mutex::new(files)));
+    let startup = Startup::default();
+    startup.add(window::FIRST, files);
+    app.manage(startup);
 
-    let config = app.config().app.windows.first().ok_or("no window in tauri.conf.json")?;
     leftover::clear(&data);
     print_window::without_headers(&data);
     let ready = expect_webview();
-    let window = WebviewWindowBuilder::from_config(app.handle(), config)?
-        .data_directory(data)
-        // For the paste command of the menus. The page only ever runs our own code.
-        .enable_clipboard_access()
-        .on_page_load(|window, load| {
-            if load.event() == PageLoadEvent::Started {
-                window::reset(window.app_handle());
-            }
-        })
-        .build()
-        .unwrap_or_else(|error| system::stop_without_webview(&error.to_string()));
-    browser::turn_off_keys(&window);
+    let window =
+        window::open(app.handle(), window::FIRST, None).unwrap_or_else(|error| system::stop_without_webview(&error.to_string()));
     let _ = ready.send(());
     window::restore(&window);
-    window::show_soon(&window);
-    page::listen_to_drops(&window, drops)?;
-    browser::listen_to_failures(&window)?;
+    window::show_after(&window, window::PATIENCE);
     watch_files(app.handle().clone(), store);
     Ok(())
 }
@@ -139,12 +131,8 @@ pub fn run() {
         // First, so that a second launch ends before doing anything else.
         .plugin(tauri_plugin_single_instance::init(|app, arguments, folder| {
             let files = files_in(&arguments, Path::new(&folder));
-            if !files.is_empty() {
-                app.state::<Arc<Allowed>>().add(&files);
-                app.state::<Startup>().add(files);
-                let _ = app.emit("open-files", ());
-            }
-            window::focus(app);
+            app.state::<Arc<Allowed>>().add(&files);
+            window::give_files(app, files);
         }))
         .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol(media::SCHEME, |context, request, responder| {
@@ -192,6 +180,14 @@ pub fn run() {
             commands::check_word,
             commands::add_to_dictionary,
             commands::export_pdf,
+            commands::open_window,
+            commands::give_up_window,
+            commands::send_document,
+            commands::take_document,
+            commands::document_arrived,
+            commands::document_refused,
+            commands::show_document,
+            commands::window_list,
             commands::window_ready,
             commands::startup_files,
             commands::window_title,
@@ -202,6 +198,7 @@ pub fn run() {
             commands::window_guard_close,
             commands::window_close_seen,
             commands::window_destroy,
+            commands::window_drag,
             commands::window_maximize_button,
         ])
         .run(context)

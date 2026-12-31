@@ -55,6 +55,7 @@ body {
 .file-name > :last-child:not(:first-child) { flex: none; }
 .tab:has(.file-name > :nth-child(2)) { min-width: 156px; }
 .tabs-menu { max-width: min(460px, calc(100vw - 16px)); }
+.to-window { display: flex; white-space: pre; }
 .tab[aria-selected="true"] { color: var(--ink); font-weight: 650; }
 .tab[aria-selected="true"]::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 5px; height: 2px; background: var(--ink); }
 .tab[data-dragging] { z-index: 1; background: var(--chrome); }

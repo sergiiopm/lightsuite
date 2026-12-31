@@ -51,18 +51,26 @@ export function registerMessages<T extends Catalog>(area: string, messages: { es
 export const getLanguage = (): Language => current;
 export const getLanguageChoice = (): LanguageChoice => choice;
 
-export function setLanguage(next: LanguageChoice): void {
+function use(next: LanguageChoice): void {
   choice = next;
   current = next === "system" ? system() : next;
+  if (typeof document !== "undefined") document.documentElement.lang = current;
+  for (const listener of listeners) listener();
+}
+
+export function setLanguage(next: LanguageChoice): void {
   try {
     if (next === "system") localStorage.removeItem(STORAGE);
     else localStorage.setItem(STORAGE, next);
   } catch {
     // Private storage: the choice lasts until the window closes.
   }
-  if (typeof document !== "undefined") document.documentElement.lang = current;
-  for (const listener of listeners) listener();
+  use(next);
 }
+/** Chosen in another window. */
+if (typeof window !== "undefined") window.addEventListener("storage", ({ key }) => {
+  if (key === STORAGE) use(readChoice());
+});
 
 /** For keys that are only known at run time, such as command labels. Falls back to the key. */
 export function translate(key: string, params?: Params): string {

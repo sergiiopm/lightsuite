@@ -17,6 +17,7 @@ export const en: typeof es = {
   saveFailed: "{name} was not saved. {reason}",
   pdfFailed: "The PDF was not created. {reason}",
   printFailed: "The document could not be printed. {reason}",
+  moveFailed: "{name} could not be moved to another window. {reason}",
   linkFailed: "The link was not opened. {reason}",
   imageFailed: "The image was not added. {reason}",
   exported: "{name} was created. You are still working on the previous document.",

@@ -64,6 +64,10 @@ export interface OpenDocument {
   story: StoryEditor | null;
   /** Never touched and never saved: opening a file takes its place. */
   readonly untouched: boolean;
+  /** What the file has. Null for work that no file has had. */
+  readonly saved: Version | null;
+  /** It has had something to save. */
+  readonly touched: boolean;
   content(): DocxContent;
   textContent(format?: "md" | "txt"): TextContent;
   /** The current content is what the file has. */
@@ -71,6 +75,20 @@ export interface OpenDocument {
   /** Recovered work differs from the file from the start. */
   markDirty(): void;
   destroy(): void;
+}
+
+export interface Version {
+  doc: PmNode;
+  parts: DocumentParts;
+}
+
+/** What a document that comes from another window knows, and its file does not. */
+export interface Arrival {
+  body: NodeJson;
+  parts: DocumentParts;
+  touched: boolean;
+  /** Gives the editor the rest, and says what the file has. */
+  settle(editor: Editor): Version | null;
 }
 
 export const documents = createStore<{ list: DocumentView[]; active: string | null }>({ list: [], active: null });
@@ -195,7 +213,7 @@ export function setMount(element: HTMLElement | null): void {
 let hooks: Omit<MountOptions, "title"> = {};
 export const setDocumentHooks = (next: Omit<MountOptions, "title">): void => void (hooks = next);
 
-export const resolveMedia = (target: OpenDocument, mediaId: string): string | null => {
+export const resolveMedia = (target: Pick<OpenDocument, "id">, mediaId: string): string | null => {
   if (!mediaId.startsWith(SOURCE_MEDIA)) return backend.mediaUrl(target.id, mediaId);
   const source = mediaId.slice(SOURCE_MEDIA.length);
   if (/^data:image\//i.test(source)) return source;
@@ -209,11 +227,10 @@ export function pasting(target: OpenDocument): Pick<ClipboardOptions, "addMedia"
   return {
     ...(target.view.format === "docx" && { addMedia }),
     copyParts: async (ids, from) => {
-      const source = [...open.values()].find((item) => item.id === from);
-      if (!source || source.view.format === "docx") return backend.copyParts(from, target.id, ids);
-      // The images of a text file are next to it or inside it.
+      if (!ids.every((id) => id.startsWith(SOURCE_MEDIA))) return backend.copyParts(from, target.id, ids);
+      // The images of a text file are next to it or inside it, also when it is in another window.
       return Promise.all(ids.map(async (id) => {
-        const url = resolveMedia(source, id);
+        const url = resolveMedia({ id: from }, id);
         return url ? addMedia(await (await fetch(url)).blob()).catch(() => null) : null;
       }));
     },
@@ -223,16 +240,16 @@ export function pasting(target: OpenDocument): Pick<ClipboardOptions, "addMedia"
   };
 }
 
-export function addDocument(file: OpenedFile, options: { title: string; replace?: string; index?: number }): OpenDocument {
+function contentIn(file: OpenedFile): DocxContent {
+  if (file.format === "docx") return file;
+  const { content, parts } = file.format === "md" ? markdownToDocument(file.text, createParts()) : textToDocument(file.text, createParts());
+  return { body: { type: "doc", content }, parts };
+}
+
+export function addDocument(file: OpenedFile, options: { title: string; replace?: string; index?: number; arrival?: Arrival }): OpenDocument {
   const key = `doc-${nextKey++}`;
-  let body: NodeJson;
-  let parts: DocumentParts;
-  if (file.format === "docx") ({ body, parts } = file);
-  else {
-    const converted = file.format === "md" ? markdownToDocument(file.text, createParts()) : textToDocument(file.text, createParts());
-    body = { type: "doc", content: converted.content };
-    parts = converted.parts;
-  }
+  const { arrival } = options;
+  const { body, parts } = arrival ?? contentIn(file);
 
   const element = document.createElement("div");
   element.className = "scroll";
@@ -259,6 +276,12 @@ export function addDocument(file: OpenedFile, options: { title: string; replace?
     },
     get untouched() {
       return !everDirty && !target.view.path;
+    },
+    get saved() {
+      return savedDoc && savedParts && { doc: savedDoc, parts: savedParts };
+    },
+    get touched() {
+      return everDirty;
     },
     content: () => contentOf(editor),
     textContent(format = file.format === "txt" ? "txt" : "md") {
@@ -348,7 +371,11 @@ export function addDocument(file: OpenedFile, options: { title: string; replace?
   open.set(key, target);
   savedDoc = editor.state.doc;
   savedParts = getParts(editor.state);
-  if (file.recovered) target.markDirty();
+  if (arrival) {
+    const version = arrival.settle(editor);
+    [savedDoc, savedParts, partsSeen, everDirty] = [version?.doc ?? null, version?.parts ?? null, null, arrival.touched];
+    check();
+  } else if (file.recovered) target.markDirty();
 
   documents.set(({ list, active }) => {
     const next = [...list];
@@ -396,15 +423,41 @@ export function activate(key: string, focus = true): void {
   if (focus) activeEditor()?.view.focus();
 }
 
-/** Without asking. See `closeDocument` in files.ts for the one that does. */
-export function removeDocument(key: string): void {
+function takeOut(key: string): void {
   documents.set(({ list, active }) => {
     const at = list.findIndex((view) => view.key === key);
     const next = list.filter((view) => view.key !== key);
     return { list: next, active: active === key ? (next[Math.min(at, next.length - 1)]?.key ?? null) : active };
   });
+}
+
+/** Without asking. See `closeDocument` in files.ts for the one that does. */
+export function removeDocument(key: string): void {
+  takeOut(key);
   dispose(key);
   showActive();
+}
+
+/**
+ * Takes a document out of the window without closing it, because it goes to another one. Until it is there `putBack`
+ * leaves it as it was, and `forget` ends what it had here.
+ */
+export function setAside(target: OpenDocument): { putBack(): void; forget(): void } {
+  const { key, element } = target;
+  const at = documents.get().list.findIndex((view) => view.key === key);
+  takeOut(key);
+  open.delete(key);
+  element.classList.add("is-hidden");
+  element.inert = true;
+  showActive();
+  return {
+    putBack() {
+      open.set(key, target);
+      documents.set(({ list }) => ({ list: list.toSpliced(at, 0, target.view), active: key }));
+      showActive();
+    },
+    forget: () => target.destroy(),
+  };
 }
 
 export function moveDocument(key: string, to: number): void {

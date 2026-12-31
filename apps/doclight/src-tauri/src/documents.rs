@@ -133,6 +133,8 @@ enum Kind {
 
 #[derive(Default)]
 struct State {
+    /// The window whose page has the document. None while it goes from one to another.
+    home: Option<String>,
     path: Option<PathBuf>,
     /// `disk::identity` of the path.
     identity: String,
@@ -165,8 +167,9 @@ pub struct Store {
     documents: Mutex<HashMap<String, Arc<Document>>>,
     /// The last one something was copied from. What is in the clipboard can still be pasted once it is closed.
     copied: Mutex<Option<Arc<Document>>>,
-    /// The one whose pages go to a PDF or to the printer. Its images are still needed if it is closed meanwhile.
-    printed: Mutex<Option<Arc<Document>>>,
+    /// Of each window, the one whose pages go to a PDF or to the printer. Its images are still needed if it is closed
+    /// meanwhile.
+    printed: Mutex<HashMap<String, Arc<Document>>>,
     recovery: PathBuf,
     run: String,
     next: AtomicU64,
@@ -341,27 +344,50 @@ impl Store {
         self.remove_snapshot(&document.snapshot);
     }
 
-    /// The page that had the documents is gone. Their snapshots stay, for the next one to offer them.
-    pub fn abandon(&self) {
-        *lock(&self.printed) = None;
-        for document in std::mem::take(&mut *lock(&self.documents)).into_values() {
+    /// The document belongs to this window from now on, or to none until it arrives where it goes.
+    pub fn settle(&self, id: &str, home: Option<&str>) -> Result<()> {
+        lock(&self.get(id)?.state).home = home.map(str::to_string);
+        Ok(())
+    }
+
+    pub fn home(&self, id: &str) -> Option<String> {
+        lock(&self.get(id).ok()?.state).home.clone()
+    }
+
+    /// No window has it, and none will. Its snapshot stays.
+    pub fn leave(&self, id: &str) {
+        if let Some(document) = lock(&self.documents).remove(id) {
             lock(&document.state).closed = true;
         }
     }
 
-    pub fn close_all(&self) {
-        self.all().iter().for_each(|d| self.close(&d.id));
+    /// The page that had these documents is gone. Their snapshots stay, for the next one to offer them.
+    pub fn abandon(&self, home: &str) {
+        lock(&self.printed).remove(home);
+        lock(&self.documents).retain(|_, document| {
+            let mut state = lock(&document.state);
+            state.closed = state.home.as_deref() == Some(home);
+            !state.closed
+        });
     }
 
-    /// Until it is called again without a document.
-    pub fn hold_printed(&self, id: Option<&str>) -> Result<()> {
-        *lock(&self.printed) = id.map(|id| self.get(id)).transpose()?;
+    /// Those of a window that closes.
+    pub fn close_all(&self, home: &str) {
+        self.all().iter().filter(|d| lock(&d.state).home.as_deref() == Some(home)).for_each(|d| self.close(&d.id));
+    }
+
+    /// Until it is called again without a document, for each window.
+    pub fn hold_printed(&self, home: &str, id: Option<&str>) -> Result<()> {
+        let document = id.map(|id| self.get(id)).transpose()?;
+        let mut printed = lock(&self.printed);
+        printed.remove(home);
+        printed.extend(document.map(|d| (home.to_string(), d)));
         Ok(())
     }
 
-    /// An open document, or the one that is being printed.
+    /// An open document, or one that is being printed.
     fn drawn(&self, id: &str) -> Result<Arc<Document>> {
-        self.get(id).or_else(|closed| lock(&self.printed).clone().filter(|d| d.id == id).ok_or(closed))
+        self.get(id).or_else(|closed| lock(&self.printed).values().find(|d| d.id == id).cloned().ok_or(closed))
     }
 
     pub fn media(&self, id: &str, media: &str) -> Result<(Vec<u8>, String)> {
@@ -517,7 +543,9 @@ impl Store {
     /// a file only when they differ. A disk that does not answer only delays this
     /// call, because no lock is held meanwhile.
     pub fn changes(&self) -> Vec<Change> {
-        self.all().iter().filter_map(|d| Some(Change { id: d.id.clone(), kind: d.change()? })).collect()
+        // Each one is told once, so those on their way to another window wait until it can hear.
+        let settled = |d: &&Arc<Document>| lock(&d.state).home.is_some();
+        self.all().iter().filter(settled).filter_map(|d| Some(Change { id: d.id.clone(), kind: d.change()? })).collect()
     }
 }
 
@@ -644,11 +672,13 @@ mod tests {
         let first = store.open(&path, false).unwrap();
         let taken = store.save_docx(&first.id, &copy, edited(&first, "x"), true).unwrap_err();
         assert_eq!(taken.document_id, Some(opened.id.clone()));
-        store.hold_printed(Some(&opened.id)).unwrap();
+        store.hold_printed("main", Some(&opened.id)).unwrap();
         store.close(&opened.id);
+        // What another window prints changes nothing here.
+        store.hold_printed("other", None).unwrap();
         assert_eq!(store.media(&opened.id, image).unwrap().1, "image/png");
-        assert_eq!(store.hold_printed(Some(&opened.id)).unwrap_err().code, Code::Closed);
-        store.hold_printed(None).unwrap();
+        assert_eq!(store.hold_printed("main", Some(&opened.id)).unwrap_err().code, Code::Closed);
+        store.hold_printed("main", None).unwrap();
         assert_eq!(store.media(&opened.id, image).unwrap_err().code, Code::Closed);
         assert_eq!(store.save_docx(&opened.id, &copy, edited(&first, "x"), false).unwrap_err().code, Code::Closed);
     }
@@ -743,11 +773,16 @@ mod tests {
         let path = dir.file("a.md", b"one\n");
         let store = store(&dir);
         let id = store.open(&path, false).unwrap().id;
+        store.settle(&id, Some("main")).unwrap();
         assert!(store.changes().is_empty());
         // The same content with another date is not a change.
         std::fs::write(&path, b"one\n").unwrap();
         assert!(store.changes().is_empty());
         std::fs::write(&path, b"other\n").unwrap();
+        // On its way to another window there is nobody to tell.
+        store.settle(&id, None).unwrap();
+        assert!(store.changes().is_empty());
+        store.settle(&id, Some("w2")).unwrap();
         assert_eq!(store.changes(), [Change { id: id.clone(), kind: ChangeKind::Changed }]);
         assert!(store.changes().is_empty());
         assert_eq!(store.save_text(&id, &path, &text("mine\n"), false).unwrap_err().code, Code::ChangedOnDisk);
@@ -810,6 +845,32 @@ mod tests {
         after.close(&notes.id);
         assert!(dir.names().contains(&"recovery".into()) && std::fs::read_dir(dir.0.join("recovery")).unwrap().next().is_none());
         assert_eq!(after.discard_recovery("../a").unwrap_err().code, Code::NotFound);
+    }
+
+    #[test]
+    fn each_window_has_its_documents() {
+        let dir = Folder::new();
+        let store = store(&dir);
+        let open = |name: &str, home: &str| {
+            let opened = store.open(&dir.file(name, &corpus("01-runs-es.docx")), false).unwrap();
+            store.settle(&opened.id, Some(home)).unwrap();
+            store.snapshot(&opened.id, 0, name, Snapshot::Docx(Box::new(edited(&opened, "lost work")))).unwrap();
+            opened.id
+        };
+        let (one, two, three) = (open("1.docx", "main"), open("2.docx", "w2"), open("3.docx", "w2"));
+        // It is on its way to another window while the one that it leaves closes.
+        store.settle(&three, None).unwrap();
+        store.close_all("w2");
+        store.settle(&three, Some("main")).unwrap();
+        assert_eq!((store.home(&one), store.home(&two), store.home(&three)), (Some("main".into()), None, Some("main".into())));
+        assert_eq!(store.open(&dir.0.join("3.docx"), false).unwrap_err().document_id, Some(three.clone()));
+        assert!(store.recoveries().is_empty());
+        store.settle(&one, Some("w3")).unwrap();
+        // A page that is gone leaves its copies, and its files can be opened again.
+        store.abandon("main");
+        assert_eq!(store.settle(&three, Some("w3")).unwrap_err().code, Code::Closed);
+        assert_eq!(store.recoveries().iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["3.docx"]);
+        assert!(store.saves(&one).is_ok() && store.open(&dir.0.join("3.docx"), false).is_ok());
     }
 
     #[test]

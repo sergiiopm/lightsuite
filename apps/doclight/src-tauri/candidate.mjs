@@ -177,6 +177,7 @@ let slowPages = [];
 
 const app_tests = [
   ...["files", "window", "clipboard", "restart", "crash", "twins", "licenses"].map((group) => ["shell", group]),
+  ...["move", "crash", "many"].map((group) => ["windows", group]),
   ...["cards", "clicks", "contract", "drawings", "fonts", "marks", "merge", "messages", "objects", "pickers", "proposal", "sections", "selected"].map((name) => [name]),
   ...["18-", "52-", "35-", "36-", "37-", "38-", "51-", "old-", "window", "broken"].map((group) => ["output", group]),
 ];

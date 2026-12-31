@@ -5,6 +5,8 @@ import { t, useLanguage } from "@/app/i18n";
 import { activate, documents, moveDocument, type DocumentView } from "@/app/session";
 import { edition, product } from "@/app/product";
 import { useStore } from "@/app/store";
+import { otherWindows } from "@/app/window-list";
+import { sendDocument } from "@/app/windows";
 import { Icon, IconButton, Menu, MenuItem, MenuLabel, MenuSeparator, Popover } from "@/ui";
 import { Mark } from "@/ui/Mark";
 import { FileName } from "./FileName";
@@ -42,9 +44,15 @@ function AppMenu() {
   );
 }
 
-/** Follows the pointer one to one and moves the other tabs out of the way. */
+/** How far out of the bar a tab becomes a window. */
+const AWAY = 24;
+
+/**
+ * Follows the pointer one to one and moves the other tabs out of the way. Pulled out of the bar it goes on in a window
+ * of its own, which is already under the pointer. A tab that is alone moves its window.
+ */
 function useReorder() {
-  const drag = useRef<{ key: string; from: number; to: number; x: number; boxes: DOMRect[]; items: HTMLElement[]; moving: boolean } | null>(null);
+  const drag = useRef<{ key: string; from: number; to: number; x: number; y: number; bar: DOMRect; boxes: DOMRect[]; items: HTMLElement[]; moving: boolean } | null>(null);
   const clear = () => {
     for (const item of drag.current?.items ?? []) {
       item.style.transform = "";
@@ -53,23 +61,47 @@ function useReorder() {
     }
     drag.current = null;
   };
+  /** Gives it to a window if the pointer is out of the bar. */
+  const pullOut = ({ clientX: x, clientY: y, pointerType }: ReactPointerEvent<HTMLElement>): boolean => {
+    const { key, bar, boxes, from, items, ...start } = drag.current!;
+    // Windows only takes from here what the mouse began. With a finger or a pen there is the menu of the tab.
+    if (pointerType !== "mouse" || items.length < 2 || Math.max(bar.top - y, y - bar.bottom, -x, x - innerWidth) <= AWAY) return false;
+    clear();
+    // There it is the first tab, and the pointer has it by the same place.
+    void sendDocument(key, { held: { x: bar.left + start.x - boxes[from].left, y: start.y } });
+    return true;
+  };
   return {
     onPointerDown(event: ReactPointerEvent<HTMLElement>, key: string) {
       if (event.button !== 0 || (event.target as Element).closest(".tab-close")) return;
-      const items = [...event.currentTarget.parentElement!.querySelectorAll<HTMLElement>("[role=tab]")];
+      const row = event.currentTarget.parentElement!;
+      const items = [...row.querySelectorAll<HTMLElement>("[role=tab]")];
       const from = items.indexOf(event.currentTarget);
-      drag.current = { key, from, to: from, x: event.clientX, boxes: items.map((item) => item.getBoundingClientRect()), items, moving: false };
+      drag.current = {
+        key, from, to: from, x: event.clientX, y: event.clientY, bar: row.getBoundingClientRect(), boxes: items.map((item) => item.getBoundingClientRect()), items, moving: false,
+      };
+      // From the start, because a quick hand is already out of the tab at its first move.
+      event.currentTarget.setPointerCapture(event.pointerId);
     },
     onPointerMove(event: ReactPointerEvent<HTMLElement>) {
       const now = drag.current;
       if (!now) return;
       const { boxes, from, items } = now;
       const box = boxes[from];
-      const dx = Math.max(boxes[0].left - box.left, Math.min(boxes.at(-1)!.right - box.right, event.clientX - now.x));
+      const { clientX: x, clientY: y } = event;
+      if (event.pointerType === "mouse") {
+        if (!(event.buttons & 1)) return clear();
+        if (items.length < 2) {
+          if (Math.hypot(x - now.x, y - now.y) < 5) return;
+          clear();
+          return void backend.drag({ x: now.x, y: now.y });
+        }
+      }
+      if (pullOut(event)) return;
+      const dx = Math.max(boxes[0].left - box.left, Math.min(boxes.at(-1)!.right - box.right, x - now.x));
       if (!now.moving) {
-        if (Math.abs(event.clientX - now.x) < 5 || items.length < 2) return;
+        if (Math.abs(x - now.x) < 5 || items.length < 2) return;
         now.moving = true;
-        event.currentTarget.setPointerCapture(event.pointerId);
         event.currentTarget.toggleAttribute("data-dragging", true);
       }
       const center = box.left + box.width / 2 + dx;
@@ -85,10 +117,12 @@ function useReorder() {
         }
       });
     },
-    onPointerUp() {
+    onPointerUp(event: ReactPointerEvent<HTMLElement>) {
       const now = drag.current;
+      // Of a quick pull, or on a busy PC, only its end may come, with no move before it.
+      if (!now || pullOut(event)) return;
       clear();
-      if (now?.moving && now.to !== now.from) moveDocument(now.key, now.to);
+      if (now.moving && now.to !== now.from) moveDocument(now.key, now.to);
     },
     onPointerCancel: clear,
   };
@@ -96,6 +130,7 @@ function useReorder() {
 
 function Tabs() {
   const { list, active } = useStore(documents);
+  const others = useStore(otherWindows);
   const row = useRef<HTMLDivElement>(null);
   const [crowded, setCrowded] = useState(false);
   const [menu, setMenu] = useState<{ key: string; x: number; y: number } | null>(null);
@@ -132,8 +167,15 @@ function Tabs() {
         </Menu>
       )}
       <IconButton icon="plus" label={t("shell.newTab")} shortcut={shortcutOf("file.new")} className="new-tab" onClick={() => void newDocument()} />
-      <Popover open={menu !== null} onClose={() => setMenu(null)} anchor={menu ?? { x: 0, y: 0 }} role="menu" label={t("shell.tabs")}>
+      <Popover open={menu !== null} onClose={() => setMenu(null)} anchor={menu ?? { x: 0, y: 0 }} role="menu" label={t("shell.tabs")} className="tabs-menu">
         <CommandItem id="file.save" /><CommandItem id="file.saveAs" /><CommandItem id="file.reveal" />
+        {(list.length > 1 || others.length > 0) && <MenuSeparator />}
+        {list.length > 1 && <CommandItem id="window.new" />}
+        {others.length === 1 ? <CommandItem id="window.other" /> : others.map(({ label, title }) => (
+          <MenuItem key={label} onSelect={() => void sendDocument(menu?.key ?? null, { window: label })}>
+            <span className="to-window">{t("shell.toWindow")}<FileName name={title} /></span>
+          </MenuItem>
+        ))}
         <MenuSeparator /><CommandItem id="file.close" />
       </Popover>
     </>

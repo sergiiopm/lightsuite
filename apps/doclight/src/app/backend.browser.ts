@@ -9,7 +9,9 @@
  *   await page.evaluate(() => window.doclight.files.get("a.docx"));
  */
 import type { DocumentParts, MediaInfo } from "@/model/document";
-import type { Backend, DocumentFormat, DocxContent, DocxFile, DrawnObject, FileChange, KeptObject, OpenedFile, RecentFile, Recovery, SavedFile, TextContent } from "./backend";
+import type {
+  Backend, DocumentFormat, DocxContent, DocxFile, DrawnObject, FileChange, KeptObject, OpenedFile, Point, RecentFile, Recovery, SavedFile, TextContent, WindowInfo,
+} from "./backend";
 import { BackendError, type ErrorCode } from "./backend.error";
 import { dialogFilters } from "./backend.filters";
 import { mediaIds } from "./media";
@@ -36,6 +38,16 @@ interface Open {
   known: Set<string>;
 }
 
+/** A document between two pages, as text. A test takes it from `sent` of one and gives it to `receive` of the other. */
+interface Sent {
+  to: string;
+  /** If the mouse took it to a new window. */
+  held?: Point;
+  id: string;
+  content: string;
+  document: Pick<Open, "path" | "format" | "fixture"> & { known: string[] };
+}
+
 export interface BrowserControls {
   /** Everything saved, by path. */
   files: Map<string, DocxContent | TextContent | Uint8Array>;
@@ -58,6 +70,14 @@ export interface BrowserControls {
   openFiles(paths: string[]): void;
   changeOnDisk(change: FileChange): void;
   requestClose(): Promise<boolean>;
+  /** What went to other windows. */
+  sent: Sent[];
+  /** As if another window sent it. Before the page begins, `doclight-arrivals` of the storage has them. */
+  receive(sent: Sent): void;
+  /** The other windows there are. */
+  setWindows(others: WindowInfo[]): void;
+  /** Another window asks for this one with a document in it. */
+  showDocument(id: string): void;
 }
 declare global {
   interface Window {
@@ -89,6 +109,14 @@ const opening = new Signal<void>();
 const changes = new Signal<FileChange>();
 const closing = new Signal<void>();
 const maximizing = new Signal<boolean>();
+const windowing = new Signal<WindowInfo[]>();
+const arriving = new Signal<void>();
+const showing = new Signal<string>();
+const WINDOW = "main";
+let others: WindowInfo[] = [];
+/** The windows made here, with what the mouse holds in them. */
+const made: (Point | undefined)[] = [];
+const arrivals: Sent[] = typeof sessionStorage === "undefined" ? [] : JSON.parse(sessionStorage.getItem("doclight-arrivals") ?? "[]") as Sent[];
 let recent: RecentFile[] = [];
 let maximized = false;
 let next = 1 + Math.max(0, ...[...snapshots.keys()].map((key) => Number(key.split("-")[1])));
@@ -325,11 +353,37 @@ const methods: Backend = {
   onOpenFiles: opening.on,
   onFileChanged: changes.on,
 
+  window: WINDOW,
+  onWindows: (listener) => {
+    listener([{ label: WINDOW, title: document.title }, ...others]);
+    return windowing.on(listener);
+  },
+  openWindow: async (held) => `w${made.push(held) + 1}`,
+  giveUpWindow: async () => {},
+  sendDocument: async (id, content, to) => {
+    const { path, format, fixture, known } = entry(id);
+    controls.sent.push({ to, held: made[Number(to.slice(1)) - 2], id, content: JSON.stringify(content), document: { path, format, fixture, known: [...known] } });
+    opened.delete(id);
+  },
+  takeDocument: async () => {
+    const next = arrivals.shift();
+    if (!next) return null;
+    const { document: { known, ...rest }, id, content } = next;
+    opened.set(id, { ...rest, known: new Set(known), media: new Map() });
+    return JSON.parse(content) as unknown;
+  },
+  documentArrived: async () => true,
+  documentRefused: async (id) => void opened.delete(id),
+  onDocumentSent: arriving.on,
+  showDocument: async () => others.length > 0,
+  onShowDocument: showing.on,
+
   setTitle: async (title) => void (document.title = title),
   /** `?product=Doclight Beta` in the address tries another build. */
   product: async () => ({ name: new URLSearchParams(location.search).get("product") ?? "Doclight", version: "1.2.3" }),
   minimize: async () => {},
   toggleMaximize: async () => maximizing.emit((maximized = !maximized)),
+  drag: async () => {},
   requestClose: async () => void (await controls.requestClose()),
   onCloseRequested: (listener) => closing.on(listener),
   onMaximizedChange: (listener) => {
@@ -375,6 +429,16 @@ const controls: BrowserControls = {
   },
   changeOnDisk: changes.emit,
   requestClose,
+  sent: [],
+  receive(sent) {
+    arrivals.push(sent);
+    arriving.emit();
+  },
+  setWindows(next) {
+    others = next;
+    windowing.emit([{ label: WINDOW, title: document.title }, ...others]);
+  },
+  showDocument: showing.emit,
 };
 
 /** The methods above, logged and able to fail on demand. Those that return a value at once are left as they are. */

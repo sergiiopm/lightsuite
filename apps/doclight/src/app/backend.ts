@@ -106,6 +106,17 @@ export interface FileChange {
   kind: "changed" | "removed";
 }
 
+export interface WindowInfo {
+  label: string;
+  /** Name of the document it shows. */
+  title: string;
+}
+/** Of a page, in CSS pixels. */
+export interface Point {
+  x: number;
+  y: number;
+}
+
 export interface FileFilter {
   name: string;
   extensions: string[];
@@ -247,12 +258,45 @@ export interface Backend {
   onOpenFiles(listener: () => void): Unlisten;
   onFileChanged(listener: (change: FileChange) => void): Unlisten;
 
+  // Windows. Each one has its documents, and all of them are the same program.
+  /** What tells this window from the others. */
+  readonly window: string;
+  /** Called at once and whenever one opens, closes or shows another document. This one is there too. */
+  onWindows(listener: (windows: WindowInfo[]) => void): Unlisten;
+  /**
+   * Opens a window for a document that `sendDocument` gives it later, and answers with its label. `held` is for a tab
+   * that the mouse pulls out: the point of the new page where the pointer has to be. The window follows it until the
+   * button is up.
+   */
+  openWindow(held?: Point): Promise<string>;
+  /** That document does not go, and the window closes. */
+  giveUpWindow(label: string): Promise<void>;
+  /**
+   * Gives an open document to another window. `content` is all that its page needs to go on with it. Ends when it is
+   * there, and then the document is of that window. If it rejects, it is still of this one.
+   */
+  sendDocument(id: string, content: unknown, to: string): Promise<void>;
+  /** What another window sent, one at a time, and null when there is no more. A new window waits here for its first one. */
+  takeDocument(): Promise<unknown>;
+  /** What was taken is on the page. False if it took so long that the document is again where it was. */
+  documentArrived(id: string): Promise<boolean>;
+  /** What was taken cannot be shown, and goes back. */
+  documentRefused(id: string): Promise<void>;
+  onDocumentSent(listener: () => void): Unlisten;
+  /** Goes to the window that has the document. False if none has it. */
+  showDocument(id: string): Promise<boolean>;
+  /** Another window asks this one to show one of its documents. */
+  onShowDocument(listener: (id: string) => void): Unlisten;
+
   // Window
-  setTitle(title: string): Promise<void>;
+  /** `document` is its name alone, for the other windows. */
+  setTitle(title: string, document: string): Promise<void>;
   /** From the build configuration. */
   product(): Promise<Product>;
   minimize(): Promise<void>;
   toggleMaximize(): Promise<void>;
+  /** The mouse, whose button is down, moves the window from now on. It has it by this point of the page, though it is already a bit further. */
+  drag(held: Point): Promise<void>;
   /** Same as the close button: goes through `onCloseRequested`. */
   requestClose(): Promise<void>;
   /** Return false to keep the window open. Without a listener it closes. */

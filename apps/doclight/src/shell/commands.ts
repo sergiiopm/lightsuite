@@ -15,6 +15,8 @@ import { formatShortcut } from "@/app/shortcuts";
 import { createStore } from "@/app/store";
 import { editNote, editStoryOf, toggleVariant, unlinkStory } from "@/app/story";
 import { toggleTheme } from "@/app/theme";
+import { otherWindows } from "@/app/window-list";
+import { sendDocument } from "@/app/windows";
 import {
   addColumn, addRow, can, changeCase, changeListLevel, clearFormatting, continueNumbering, copyFormat, deleteColumn, deleteRow, deleteTable,
   distributeColumns, getContext, getFormatting, getParts, insertColumnBreak, insertField, insertNote, insertPageBreak, insertSectionBreak, insertShape, insertTable,
@@ -122,6 +124,8 @@ const file: AppCommand[] = [
   app("file.print", "shell.print", () => print(), { shortcut: "Mod+P" }),
   app("file.close", "shell.close", () => closeDocument(), { shortcut: "Mod+W" }),
   app("file.reveal", "shell.showInFolder", () => backend.showInFolder(activeDocument()!.view.path!), { enabled: () => Boolean(activeDocument()?.view.path) }),
+  app("window.new", "shell.toNewWindow", () => sendDocument(documents.get().active), { enabled: () => documents.get().list.length > 1 }),
+  app("window.other", "shell.toOtherWindow", () => sendDocument(documents.get().active, { window: otherWindows.get()[0].label }), { enabled: () => otherWindows.get().length === 1 }),
   app("tab.next", "shell.nextTab", step(1), { shortcut: "Mod+Tab", enabled: () => documents.get().list.length > 1 }),
   app("tab.previous", "shell.previousTab", step(-1), { shortcut: "Mod+Shift+Tab", enabled: () => documents.get().list.length > 1 }),
 ];
@@ -297,4 +301,4 @@ export function registerShellCommands(): void {
   registerCommands([...file, ...text, ...insert, ...table, ...object, ...view]);
 }
 /** These also work while typing in a field outside the document. */
-export const WORKS_IN_FIELDS = /^(file|tab|view|find)\b/;
+export const WORKS_IN_FIELDS = /^(file|tab|view|window|find)\b/;

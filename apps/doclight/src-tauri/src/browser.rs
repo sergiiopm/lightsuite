@@ -10,7 +10,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 use webview2_com::ProcessFailedEventHandler;
 use windows::core::Interface;
 
-use crate::system;
+use crate::{system, window};
 
 /// Leaves the browser without its keys, except those of editing, as Ctrl+C or Ctrl+Z. F5 loaded the page again, Ctrl+P
 /// printed the window and Ctrl+F searched it. The page only stops what it listens to, and under a dialog its shortcuts
@@ -40,7 +40,7 @@ pub fn listen_to_failures(window: &WebviewWindow) -> tauri::Result<()> {
     const WITHIN: Duration = Duration::from_secs(60);
     const TOO_SOON: Duration = Duration::from_secs(10);
     let begin = Instant::now();
-    let app = window.app_handle().clone();
+    let (app, label) = (window.app_handle().clone(), window.label().to_string());
     window.with_webview(move |webview| {
         let mut failures: Vec<Instant> = Vec::new();
         let handler = ProcessFailedEventHandler::create(Box::new(move |view, args| {
@@ -55,8 +55,15 @@ pub fn listen_to_failures(window: &WebviewWindow) -> tauri::Result<()> {
             }
             failures.retain(|at| at.elapsed() < WITHIN);
             failures.push(Instant::now());
-            if failures.len() > TIMES || (whole && begin.elapsed() < TOO_SOON) {
+            if whole && begin.elapsed() < TOO_SOON {
                 system::stop_without_webview("");
+            }
+            if failures.len() > TIMES {
+                // The other windows go on without this one.
+                if whole || !window::give_up(&app, &label) {
+                    system::stop_without_webview("");
+                }
+                return Ok(());
             }
             if whole {
                 // Nothing is left to load a page in.

@@ -1,12 +1,14 @@
 //! The commands behind `src/app/backend.native.ts`. Whatever touches the disk or a
 //! document runs on a worker thread, so the window never waits for it.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use docx::model::MediaInfo;
 use serde::Deserialize;
 use tauri::ipc::{InvokeBody, Request, Response};
+use tauri::window::Color;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder, FilePath};
 
@@ -15,6 +17,7 @@ use crate::disk;
 use crate::documents::{Edited, Format, Opened, Recovery, Saved, Snapshot, Store};
 use crate::error::{Code, Error, Result};
 use crate::media::percent_decode;
+use crate::moving;
 use crate::office_fonts::{Found, OfficeFonts};
 use crate::page::{self, Drops};
 use crate::recent::{Recent, RecentFiles};
@@ -26,13 +29,18 @@ type Documents<'a> = State<'a, Arc<Store>>;
 type Recents<'a> = State<'a, Arc<RecentFiles>>;
 type Permits<'a> = State<'a, Arc<Allowed>>;
 
-/// The files that wait to be opened, those of the start and those of later ones. When several are opened at
-/// once with the app closed, all but the first come before the page can listen.
-pub struct Startup(pub Mutex<Vec<String>>);
+/// The files that wait to be opened in each window, those of the start and those of later ones. When several are opened
+/// at once with the app closed, all but the first come before the page can listen.
+#[derive(Default)]
+pub struct Startup(Mutex<HashMap<String, Vec<String>>>);
 
 impl Startup {
-    pub fn add(&self, files: Vec<String>) {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).extend(files);
+    pub fn add(&self, window: &str, files: Vec<String>) {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).entry(window.into()).or_default().extend(files);
+    }
+
+    pub fn take(&self, window: &str) -> Vec<String> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).remove(window).unwrap_or_default()
     }
 }
 
@@ -43,8 +51,9 @@ async fn work<T: Send + 'static>(run: impl FnOnce() -> Result<T> + Send + 'stati
     tauri::async_runtime::spawn_blocking(run).await.map_err(Error::unknown)?
 }
 
-/// The document as JSON text, serialized off the UI thread.
-fn json(opened: &Opened) -> Result<Response> {
+/// The document as JSON text, serialized off the UI thread. It belongs to the window that asked for it.
+fn give(store: &Store, window: &WebviewWindow, opened: &Opened) -> Result<Response> {
+    store.settle(&opened.id, Some(window.label()))?;
     Ok(Response::new(serde_json::to_string(opened).map_err(Error::unknown)?))
 }
 
@@ -75,6 +84,7 @@ fn remember(recent: &RecentFiles, path: &Path, jump_list: bool) {
 pub async fn open_document(
     path: PathBuf,
     as_template: bool,
+    window: WebviewWindow,
     store: Documents<'_>,
     recent: Recents<'_>,
     jump: State<'_, JumpList>,
@@ -85,27 +95,27 @@ pub async fn open_document(
         if !as_template {
             remember(&recent, &path, jump);
         }
-        json(&opened)
+        give(&store, &window, &opened)
     })
     .await
 }
 
 #[tauri::command]
-pub async fn reload_document(id: String, store: Documents<'_>) -> Result<Response> {
+pub async fn reload_document(id: String, window: WebviewWindow, store: Documents<'_>) -> Result<Response> {
     let store = store.inner().clone();
-    work(move || json(&store.reload(&id)?)).await
+    work(move || give(&store, &window, &store.reload(&id)?)).await
 }
 
 #[tauri::command]
-pub async fn new_docx(store: Documents<'_>) -> Result<Response> {
+pub async fn new_docx(window: WebviewWindow, store: Documents<'_>) -> Result<Response> {
     let store = store.inner().clone();
-    work(move || json(&store.new_docx()?)).await
+    work(move || give(&store, &window, &store.new_docx()?)).await
 }
 
 #[tauri::command]
-pub async fn new_text(format: Format, store: Documents<'_>) -> Result<Response> {
+pub async fn new_text(format: Format, window: WebviewWindow, store: Documents<'_>) -> Result<Response> {
     let store = store.inner().clone();
-    work(move || json(&store.new_text(format)?)).await
+    work(move || give(&store, &window, &store.new_text(format)?)).await
 }
 
 async fn save(
@@ -184,8 +194,8 @@ pub fn hold_copied(id: String, store: Documents<'_>) -> Result<()> {
 
 /// The same reason.
 #[tauri::command]
-pub fn hold_printed(id: Option<String>, store: Documents<'_>) -> Result<()> {
-    store.hold_printed(id.as_deref())
+pub fn hold_printed(id: Option<String>, window: WebviewWindow, store: Documents<'_>) -> Result<()> {
+    store.hold_printed(window.label(), id.as_deref())
 }
 
 #[tauri::command]
@@ -316,9 +326,9 @@ pub async fn recoveries(store: Documents<'_>) -> Result<Vec<Recovery>> {
 }
 
 #[tauri::command]
-pub async fn open_recovery(key: String, store: Documents<'_>) -> Result<Response> {
+pub async fn open_recovery(key: String, window: WebviewWindow, store: Documents<'_>) -> Result<Response> {
     let store = store.inner().clone();
-    work(move || json(&store.open_recovery(&key)?)).await
+    work(move || give(&store, &window, &store.open_recovery(&key)?)).await
 }
 
 #[tauri::command]
@@ -382,18 +392,87 @@ pub async fn export_pdf(path: PathBuf, window: WebviewWindow, allowed: Permits<'
     .await
 }
 
+/// `#rrggbb`.
+fn color(text: &str) -> Option<Color> {
+    let part = |at: usize| u8::from_str_radix(text.get(at..at + 2)?, 16).ok();
+    Some(Color(part(1)?, part(3)?, part(5)?, 255))
+}
+
+/// A point of its page.
+#[derive(Deserialize)]
+pub struct Point {
+    x: f64,
+    y: f64,
+}
+
+/// Opens a window for a document that `send_document` gives it later, and answers with its label.
+#[tauri::command]
+pub async fn open_window(held: Option<Point>, background: String, window: WebviewWindow) -> Result<String> {
+    let held = held.map(|Point { x, y }| (x, y));
+    work(move || moving::open(window.app_handle(), window.label(), held, color(&background))).await
+}
+
+/// That document does not go there.
+#[tauri::command]
+pub async fn give_up_window(label: String, app: AppHandle) -> Result<()> {
+    work(move || {
+        moving::give_up(&app, &label);
+        Ok(())
+    })
+    .await
+}
+
+/// Ends when the page of the other window has the document. If it fails, the document is still of this one.
+#[tauri::command]
+pub async fn send_document(request: Request<'_>, window: WebviewWindow) -> Result<()> {
+    let (id, to, content) = (header(&request, "id")?, header(&request, "to")?, body(&request)?);
+    work(move || moving::send(window.app_handle(), window.label(), &to, &id, content)).await
+}
+
+/// What another window sent, one at a time, and nothing when there is no more. A new window waits here for its first one.
+#[tauri::command]
+pub async fn take_document(window: WebviewWindow) -> Result<Response> {
+    work(move || Ok(Response::new(moving::take(&window).unwrap_or_default()))).await
+}
+
+#[tauri::command]
+pub fn document_arrived(id: String, window: WebviewWindow) -> bool {
+    moving::arrived(&window, &id)
+}
+
+#[tauri::command]
+pub fn document_refused(id: String, window: WebviewWindow) {
+    moving::refused(&window, &id);
+}
+
+/// Goes to the window that has a document. False if it is in none.
+#[tauri::command]
+pub fn show_document(id: String, app: AppHandle, store: Documents<'_>) -> bool {
+    let Some(home) = store.home(&id) else { return false };
+    window::tell(&app, &home, "show-document", id);
+    window::focus(&app, &home);
+    true
+}
+
+#[tauri::command]
+pub fn window_list(app: AppHandle) -> Vec<window::Listed> {
+    window::listed(&app)
+}
+
 #[tauri::command]
 pub fn window_ready(window: WebviewWindow) {
     window::show(&window);
 }
 
 #[tauri::command]
-pub fn startup_files(startup: State<'_, Startup>) -> Vec<String> {
-    std::mem::take(&mut *startup.0.lock().unwrap_or_else(PoisonError::into_inner))
+pub fn startup_files(window: WebviewWindow, startup: State<'_, Startup>) -> Vec<String> {
+    startup.take(window.label())
 }
 
+/// `document` is its name alone, for the menus of the other windows.
 #[tauri::command]
-pub fn window_title(title: String, window: WebviewWindow) -> Result<()> {
+pub fn window_title(title: String, document: String, window: WebviewWindow) -> Result<()> {
+    window::title(&window, document);
     window.set_title(&title).map_err(Error::unknown)
 }
 
@@ -419,31 +498,37 @@ pub fn window_request_close(window: WebviewWindow) -> Result<()> {
 }
 
 #[tauri::command]
-pub fn window_guard_close(guarded: bool, app: AppHandle) {
-    window::guard(&app, guarded);
+pub fn window_guard_close(guarded: bool, window: WebviewWindow) {
+    window::guard(&window, guarded);
 }
 
 #[tauri::command]
-pub fn window_close_seen(app: AppHandle) {
-    window::close_seen(&app);
+pub fn window_close_seen(window: WebviewWindow) {
+    window::close_seen(&window);
 }
 
 #[tauri::command]
-pub async fn window_destroy(app: AppHandle) -> Result<()> {
+pub async fn window_destroy(window: WebviewWindow) -> Result<()> {
     work(move || {
-        window::destroy(&app);
+        window::destroy(&window);
         Ok(())
     })
     .await
+}
+
+/// By its only tab. Windows carries it until the button is up.
+#[tauri::command]
+pub fn window_drag(held: Point, window: WebviewWindow) -> Result<()> {
+    window::drag(&window, (held.x, held.y)).map_err(Error::unknown)
 }
 
 /// Commands that are not `async` run on the main thread, which owns the button.
 #[tauri::command]
 pub fn window_maximize_button(area: Option<snap::Area>, app: AppHandle, window: WebviewWindow) -> Result<()> {
     let Some(area) = area else {
-        snap::remove();
+        snap::remove(window.label());
         return Ok(());
     };
     let scale = window.scale_factor().map_err(Error::unknown)?;
-    snap::set(&app, window.hwnd().map_err(Error::unknown)?, scale, area).map_err(Error::unknown)
+    snap::set(&app, window.label(), window.hwnd().map_err(Error::unknown)?, scale, area).map_err(Error::unknown)
 }

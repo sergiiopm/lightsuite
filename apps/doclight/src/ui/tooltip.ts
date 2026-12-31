@@ -6,6 +6,7 @@ let tip: HTMLElement | null = null;
 let owner: Element | null = null;
 let timer = 0;
 let hiddenAt = 0;
+let resting = false;
 
 function hide() {
   clearTimeout(timer);
@@ -41,12 +42,27 @@ function show(target: HTMLElement) {
   tip.style.top = `${below + height > innerHeight - 6 ? from.top - height - 6 : below}px`;
 }
 
+/** None until the pointer moves in the page. For a window that comes under it, as the one that it is carrying. */
+export function restTooltips(): void {
+  hide();
+  resting = true;
+  let place = "";
+  const move = ({ clientX, clientY }: PointerEvent) => {
+    const now = `${clientX} ${clientY}`;
+    place ||= now;
+    if (now === place) return;
+    resting = false;
+    document.removeEventListener("pointermove", move);
+  };
+  document.addEventListener("pointermove", move);
+}
+
 export function installTooltips(): () => void {
   const over = (event: PointerEvent) => {
     const target = (event.target as Element | null)?.closest?.<HTMLElement>("[data-tip]") ?? null;
     if (target === owner) return;
     hide();
-    if (!target || event.pointerType === "touch") return;
+    if (!target || resting || event.pointerType === "touch") return;
     owner = target;
     timer = window.setTimeout(() => show(target), performance.now() - hiddenAt < 250 ? 0 : 500);
   };

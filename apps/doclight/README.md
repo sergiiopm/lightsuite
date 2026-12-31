@@ -12,7 +12,7 @@ A light word processor for Windows. It opens and saves `.docx`, `.md` and `.txt`
 
 | | |
 | --- | --- |
-| Tested in the real Windows app, by automatic tests | Opening, editing and saving, tracked changes, mail merge, the clipboard, PDF export, window controls, files changed or locked by other programs, and recovery after a crash |
+| Tested in the real Windows app, by automatic tests | Opening, editing and saving, tracked changes, mail merge, the clipboard, PDF export, window controls, documents in several windows, files changed or locked by other programs, and recovery after a crash |
 | Compared with Word | The pages of 51 documents, and the files that Doclight saves. The last full comparison of those files was with 1.0.0-beta.2 |
 | Tested in a newly installed Windows 11 | Installing, taking the place of the beta and of 0.2, updating, opening a document, the place in "Open with", what a printer receives, and uninstalling, which leaves the documents as they were |
 | Not tested | Network and cloud folders, a full disk, and screen readers |
@@ -27,7 +27,8 @@ Install it with [Lightsuite](../../README.md#download), which also keeps it up t
 - Styles, lists, tables, images, shapes, equations, links and a table of contents
 - Comments and tracked changes, shown beside the page
 - Find and replace, an outline of the headings, and a palette with every command
-- Several documents in tabs, a light and a dark theme, Spanish and English
+- Several documents in tabs. Pull a tab out of the bar and it has its own window, for example on another screen
+- A light and a dark theme, Spanish and English
 
 A Word file is saved by changing only the parts you edited. What Doclight does not understand stays in the file, and it tells you when it finds something it cannot show.
 
@@ -47,6 +48,7 @@ A Word file is saved by changing only the parts you edited. What Doclight does n
 - "Replace all" does not change the text in boxes, although the search counts it.
 - A file without a paper size opens in Letter.
 - In a narrow window with many tabs, the open one can be out of sight. It is in the list of tabs.
+- A tab goes back to another window from its menu, with the right button. Dropping it on the bar of that window does not join them.
 - After inserting a text box, click inside it to write.
 - On dark paper, some drawings have a white ground.
 - A PDF has its pictures at 200 pixels per inch, as those that Word makes. "Export to PDF with the original images", in the palette, keeps them whole.

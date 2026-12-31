@@ -402,6 +402,19 @@ export class LayoutEngine {
     this.drawChrome();
   }
 
+  /** What is at the top of the window, in pixels of the stage. `scrollToPlace` goes back to it, also in another window. */
+  get place(): number {
+    return this.scrollAnchor();
+  }
+
+  scrollToPlace(place: number): void {
+    const scroller = this.findScroller();
+    if (!scroller || place <= 0) return;
+    this.flush();
+    scroller.scrollTop = this.stageOffset() + place * this.zoom;
+    this.drawChrome();
+  }
+
   /** Page of a document position, from 1. */
   pageAt(pos: number): number {
     if (this.pages.length === 0) return 1;

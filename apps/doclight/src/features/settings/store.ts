@@ -48,6 +48,13 @@ export function updateSettings(patch: Partial<Settings>): void {
   for (const listener of listeners) listener();
 }
 
+/** Chosen in another window. */
+if (typeof window !== "undefined") window.addEventListener("storage", ({ key }) => {
+  if (key !== STORAGE) return;
+  settings = read();
+  for (const listener of listeners) listener();
+});
+
 export function subscribeSettings(listener: () => void): () => void {
   listeners.add(listener);
   return () => void listeners.delete(listener);

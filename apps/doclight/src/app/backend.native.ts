@@ -3,7 +3,7 @@ import { getName, getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { FontSource } from "@/editor/core/styles/font-faces";
-import type { Backend, ButtonArea, DocumentFormat, FileFilter, OpenDialog, Unlisten } from "./backend";
+import type { Backend, ButtonArea, DocumentFormat, FileFilter, OpenDialog, Unlisten, WindowInfo } from "./backend";
 import { BackendError, type ErrorCode } from "./backend.error";
 import { dialogFilters } from "./backend.filters";
 
@@ -35,16 +35,28 @@ const send = <T>(command: string, content: unknown, headers: Record<string, stri
     Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, encodeURIComponent(value)])),
   );
 
-/** `listen` answers later than an effect may clean up, so stopping waits for it. */
+/** Known before the page asks anything. */
+const label = (window as unknown as { __TAURI_INTERNALS__?: { metadata: { currentWindow: { label: string } } } }).__TAURI_INTERNALS__?.metadata.currentWindow.label ?? "";
+
+/**
+ * `listen` answers later than an effect may clean up, so stopping waits for it. Without a target it would also hear
+ * what is for the other windows.
+ */
 function on<T>(event: string, listener: (payload: T) => void): Unlisten {
   let stopped = false;
   const listening = listen<T>(event, (message) => {
     if (!stopped) listener(message.payload);
-  });
+  }, { target: label });
   return () => {
     stopped = true;
     void listening.then((stop) => stop());
   };
+}
+
+/** `#rrggbb`, for a new window to have the color of this one before its page is there. */
+function background(): string {
+  const color = getComputedStyle(document.body).backgroundColor.match(/\d+/g) ?? [];
+  return `#${color.slice(0, 3).map((part) => Number(part).toString(16).padStart(2, "0")).join("")}`;
 }
 
 type WebViewHost = { chrome?: { webview?: { postMessageWithAdditionalObjects?(message: string, objects: ArrayLike<File>): void } } };
@@ -87,7 +99,7 @@ export const native: Backend = {
   droppedPaths: async (files) => {
     const host = (window as unknown as WebViewHost).chrome?.webview;
     if (!host?.postMessageWithAdditionalObjects || files.length === 0) return [];
-    const ticket = `drop-${++drops}`;
+    const ticket = `drop-${label}-${++drops}`;
     // Only the browser process knows the paths, so the files go to it as they are.
     host.postMessageWithAdditionalObjects(`doclight:${ticket}`, files);
     return call("dropped_paths", { ticket });
@@ -122,13 +134,33 @@ export const native: Backend = {
   onOpenFiles: (listener) => on("open-files", listener),
   onFileChanged: (listener) => on("file-changed", listener),
 
-  setTitle: (title) => call("window_title", { title }),
+  window: label,
+  onWindows: (listener) => {
+    const stop = on("windows", listener);
+    void call<WindowInfo[]>("window_list").then(listener);
+    return stop;
+  },
+  openWindow: (held) => call("open_window", { held, background: background() }),
+  giveUpWindow: (label) => call("give_up_window", { label }),
+  sendDocument: (id, content, to) => send("send_document", content, { id, to }),
+  takeDocument: async () => {
+    const bytes = await call<ArrayBuffer>("take_document");
+    return bytes.byteLength ? JSON.parse(new TextDecoder().decode(bytes)) as unknown : null;
+  },
+  documentArrived: (id) => call("document_arrived", { id }),
+  documentRefused: (id) => call("document_refused", { id }),
+  onDocumentSent: (listener) => on("document-sent", listener),
+  showDocument: (id) => call("show_document", { id }),
+  onShowDocument: (listener) => on("show-document", listener),
+
+  setTitle: (title, document) => call("window_title", { title, document }),
   product: async () => {
     const [name, version] = await Promise.all([getName(), getVersion()]);
     return { name, version };
   },
   minimize: () => call("window_minimize"),
   toggleMaximize: () => call("window_toggle_maximize"),
+  drag: (held) => call("window_drag", { held }),
   requestClose: () => call("window_request_close"),
   onCloseRequested: (listener) => {
     void call("window_guard_close", { guarded: true });

@@ -7,6 +7,7 @@ export { PartStep, getAt, getParts, partsAfter, partsKey, replaceParts, setAt, s
 export { NO_NUMBERING, attrsToParagraphProps, marksToRunProps, runPropsToMarkJson, runPropsToMarks } from "./props";
 export * from "./units";
 export { mapParts, moveParts, partsOf } from "./media";
+export { bringState, bringVersion, keepState, keepVersion, type KeptState, type KeptVersion } from "./carry";
 
 export {
   BUILT_IN_STYLES, createListLevels, createParts, createStyleSheet, type ListKind,

@@ -27,6 +27,8 @@ pub struct Area {
 
 struct Button {
     app: AppHandle,
+    /// Of the window it is in.
+    label: String,
     hwnd: HWND,
     parent: HWND,
     area: Area,
@@ -38,8 +40,12 @@ struct Button {
 }
 
 thread_local! {
-    /// Only on the main thread, which owns the windows.
-    static BUTTON: RefCell<Option<Button>> = const { RefCell::new(None) };
+    /// One for each window. Only on the main thread, which owns the windows.
+    static BUTTONS: RefCell<Vec<Button>> = const { RefCell::new(Vec::new()) };
+}
+
+fn with<T>(is_it: impl Fn(&Button) -> bool, act: impl FnOnce(&mut Button) -> T) -> Option<T> {
+    BUTTONS.with_borrow_mut(|all| all.iter_mut().find(|b| is_it(b)).map(act))
 }
 
 fn client_width(hwnd: HWND) -> i32 {
@@ -49,17 +55,15 @@ fn client_width(hwnd: HWND) -> i32 {
 }
 
 /// Creates or moves the button. Call it on the main thread.
-pub fn set(app: &AppHandle, parent: HWND, scale: f64, area: Area) -> windows::core::Result<()> {
-    let hwnd = match BUTTON.with_borrow(|b| b.as_ref().map(|b| b.hwnd)) {
-        Some(hwnd) => hwnd,
-        None => create(parent)?,
-    };
-    BUTTON.with_borrow_mut(|button| {
-        let from_right = client_width(parent) - (area.x * scale).round() as i32;
-        let (hover, pressed) = button.as_ref().map_or((false, false), |b| (b.hover, b.pressed));
-        *button = Some(Button { app: app.clone(), hwnd, parent, area, scale, from_right, hover, pressed });
-    });
-    place(None);
+pub fn set(app: &AppHandle, label: &str, parent: HWND, scale: f64, area: Area) -> windows::core::Result<()> {
+    let from_right = client_width(parent) - (area.x * scale).round() as i32;
+    let moved = with(|b| b.label == label, |b| (b.area, b.scale, b.from_right) = (area, scale, from_right));
+    if moved.is_none() {
+        let hwnd = create(parent)?;
+        let button = Button { app: app.clone(), label: label.into(), hwnd, parent, area, scale, from_right, hover: false, pressed: false };
+        BUTTONS.with_borrow_mut(|all| all.push(button));
+    }
+    place(label, None);
     Ok(())
 }
 
@@ -77,32 +81,32 @@ fn create(parent: HWND) -> windows::core::Result<HWND> {
 }
 
 /// Follows the window after a change of size or of scale.
-pub fn place(scale: Option<f64>) {
+pub fn place(label: &str, scale: Option<f64>) {
     // Moving a window can send messages back here, so nothing stays borrowed.
-    let target = BUTTON.with_borrow_mut(|button| {
-        let b = button.as_mut()?;
+    let target = with(|b| b.label == label, |b| {
         if let Some(scale) = scale {
             b.from_right = (f64::from(b.from_right) * scale / b.scale).round() as i32;
             b.scale = scale;
         }
         let px = |v: f64| (v * b.scale).round() as i32;
-        Some((b.hwnd, client_width(b.parent) - b.from_right, px(b.area.y), px(b.area.width), px(b.area.height)))
+        (b.hwnd, client_width(b.parent) - b.from_right, px(b.area.y), px(b.area.width), px(b.area.height))
     });
     if let Some((hwnd, x, y, width, height)) = target {
         let _ = unsafe { SetWindowPos(hwnd, Some(HWND_TOP), x, y, width, height, SWP_NOACTIVATE) };
     }
 }
 
-pub fn remove() {
-    if let Some(button) = BUTTON.with_borrow_mut(Option::take) {
+/// Also when its window is gone, which took the button with it.
+pub fn remove(label: &str) {
+    let gone = BUTTONS.with_borrow_mut(|all| all.iter().position(|b| b.label == label).map(|at| all.swap_remove(at)));
+    if let Some(button) = gone {
         let _ = unsafe { DestroyWindow(button.hwnd) };
     }
 }
 
 /// Changes the state, tells the interface, and returns whether it was pressed.
-fn update(hover: bool, pressed: bool) -> bool {
-    BUTTON.with_borrow_mut(|button| {
-        let Some(b) = button.as_mut() else { return false };
+fn update(hwnd: HWND, hover: bool, pressed: bool) -> bool {
+    let change = |b: &mut Button| {
         let was = b.pressed;
         if (b.hover, b.pressed) != (hover, pressed) {
             (b.hover, b.pressed) = (hover, pressed);
@@ -111,14 +115,15 @@ fn update(hover: bool, pressed: bool) -> bool {
                 (true, false) => "hover",
                 (false, false) => "idle",
             };
-            let _ = b.app.emit("maximize-button", state);
+            let _ = b.app.emit_to(b.label.as_str(), "maximize-button", state);
         }
         was
-    })
+    };
+    with(|b| b.hwnd == hwnd, change).unwrap_or(false)
 }
 
-fn is_pressed() -> bool {
-    BUTTON.with_borrow(|b| b.as_ref().is_some_and(|b| b.pressed))
+fn is_pressed(hwnd: HWND) -> bool {
+    with(|b| b.hwnd == hwnd, |b| b.pressed).unwrap_or(false)
 }
 
 unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -132,18 +137,18 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wparam: WPARAM, lp
                 dwHoverTime: 0,
             };
             let _ = unsafe { TrackMouseEvent(&mut track) };
-            update(true, is_pressed());
+            update(hwnd, true, is_pressed(hwnd));
         }
         WM_NCMOUSELEAVE => {
-            update(false, false);
+            update(hwnd, false, false);
         }
         // The default would run the classic button, with its own drawing and message loop.
         WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK => {
-            update(true, true);
+            update(hwnd, true, true);
             return LRESULT(0);
         }
         WM_NCLBUTTONUP => {
-            if update(true, false) {
+            if update(hwnd, true, false) {
                 if let Ok(parent) = unsafe { GetParent(hwnd) } {
                     let command = if unsafe { IsZoomed(parent) }.as_bool() { SC_RESTORE } else { SC_MAXIMIZE };
                     let _ = unsafe { PostMessageW(Some(parent), WM_SYSCOMMAND, WPARAM(command as usize), LPARAM(0)) };

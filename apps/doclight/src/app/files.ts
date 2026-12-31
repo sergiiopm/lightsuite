@@ -12,6 +12,7 @@ import { formatDate, t, translate } from "@/app/i18n";
 import { mediaIds, partIds, withMedia } from "@/app/media";
 import { ask, askAbout, dismissTag, notify } from "@/app/messages";
 import { samePlace } from "@/app/place";
+import { otherWindows } from "@/app/window-list";
 import {
   activate, activeDocument, addDocument, allDocuments, contentRevision, documentOf, documents, getDocument, removeDocument, resolveMedia,
   titleOf, updateView, type OpenDocument,
@@ -39,16 +40,18 @@ function untitled(): string {
   return t("files.untitled", { number });
 }
 
+export function tellAccess(target: OpenDocument): void {
+  notify({
+    document: target.key, tag: "access", lasting: true, text: t(target.view.access === "inUse" ? "files.inUse" : "files.readOnly"),
+    actions: [{ label: t("files.saveAs"), run: () => void saveAs(target) }],
+  });
+}
+
 function show(file: OpenedFile, title = file.name ? titleOf(file.name) : untitled(), replace?: string): OpenDocument {
   const current = activeDocument();
   const target = addDocument(file, { title, replace: replace ?? (current?.untouched ? current.key : undefined) });
   const { key } = target;
-  if (file.access !== "write") {
-    notify({
-      document: key, tag: "access", lasting: true, text: t(file.access === "inUse" ? "files.inUse" : "files.readOnly"),
-      actions: [{ label: t("files.saveAs"), run: () => void saveAs(target) }],
-    });
-  }
+  if (file.access !== "write") tellAccess(target);
   const kept = target.preserved.filter((feature) => !["columns", "contentControl", "pageBorder"].includes(feature.kind) && feature.count > 0)
     .map((feature) => translate(`files.${feature.kind}`, { count: feature.count }));
   const controls = target.preserved.find((feature) => feature.kind === "contentControl")?.count ?? 0;
@@ -111,9 +114,10 @@ export async function openPaths(paths: readonly string[]): Promise<void> {
     try {
       show(await withFonts(backend.open(path)));
     } catch (error) {
-      const already = error instanceof BackendError && error.code === "alreadyOpen" ? byId(error.documentId) : undefined;
+      const open = error instanceof BackendError && error.code === "alreadyOpen" ? error.documentId : undefined;
+      const already = byId(open);
       if (already) activate(already.key);
-      else {
+      else if (!open || !(await backend.showDocument(open).catch(() => false))) {
         notify({ tone: "error", text: t("files.openFailed", { name: nameOf(path), reason: whyNotOpened(error) }) });
         if (codeOf(error) === "notFound") void backend.forgetRecent(path);
       }
@@ -211,6 +215,8 @@ async function write(target: OpenDocument, path: string, options: SaveOptions & 
 }
 
 const writing = new Map<string, Promise<boolean>>();
+/** Once it is no longer being saved. */
+export const whenWritten = async (target: OpenDocument): Promise<void> => void (await writing.get(target.key)?.catch(() => undefined));
 /** One write at a time for each document. */
 function queue(target: OpenDocument, work: () => Promise<boolean>): Promise<boolean> {
   const before = writing.get(target.key) ?? Promise.resolve(true);
@@ -313,7 +319,7 @@ export async function saveAs(target = activeDocument()): Promise<boolean> {
 /** Whether the document can go away: it is saved, or the user does not want its changes. */
 async function settle(target: OpenDocument): Promise<boolean> {
   target.story?.close();
-  await writing.get(target.key)?.catch(() => undefined);
+  await whenWritten(target);
   if (!target.view.dirty) return true;
   activate(target.key, false);
   const answer = await ask({
@@ -331,8 +337,10 @@ export async function closeDocument(key = documents.get().active): Promise<void>
   const target = getDocument(key);
   if (!target || !(await settle(target)) || !getDocument(target.key)) return;
   removeDocument(target.key);
-  if (!documents.get().list.length) await newDocument();
-  else activeDocument()?.editor.view.focus();
+  if (documents.get().list.length) activeDocument()?.editor.view.focus();
+  // The last window stays, with an empty document.
+  else if (otherWindows.get().length) await backend.requestClose();
+  else await newDocument();
 }
 
 let closing = false;
@@ -359,7 +367,7 @@ async function settleAll(): Promise<boolean> {
 
 // ---------------------------------------------------------------- changes from outside
 
-function tellOutside(target: OpenDocument, kind: "changed" | "removed"): void {
+export function tellOutside(target: OpenDocument, kind: "changed" | "removed"): void {
   notify({
     document: target.key, tag: "external", lasting: true, text: t(kind === "changed" ? "files.externalChanged" : "files.externalRemoved"),
     actions: [kind === "changed"
@@ -500,8 +508,13 @@ async function recover(): Promise<void> {
 /** What was opened from outside and nobody has taken yet. */
 export const openWaiting = async () => openPaths(await backend.startupFiles());
 
-/** The first documents of the window. */
-export async function start(): Promise<void> {
+/** The first documents of the window. Another one may have given it its first one. */
+export async function start(isGiven = false): Promise<void> {
+  if (isGiven) {
+    prepareSpare();
+    void backend.ready();
+    return openWaiting();
+  }
   const [paths, blank] = await Promise.all([backend.startupFiles(), backend.newDocx()]);
   if (paths.length) await openPaths(paths);
   if (documents.get().list.length) spare = blank;

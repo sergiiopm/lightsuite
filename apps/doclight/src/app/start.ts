@@ -6,6 +6,8 @@ import { host, readRegion } from "@/app/host";
 import { getLanguage } from "@/app/i18n";
 import { product, readProduct } from "@/app/product";
 import { documents, setDocumentHooks } from "@/app/session";
+import { followWindows } from "@/app/window-list";
+import { listenToWindows, receive, settled } from "@/app/windows";
 import { followSpelling } from "@/app/spelling";
 import { editNote, editStory } from "@/app/story";
 import { followTheme } from "@/app/theme";
@@ -41,7 +43,12 @@ export async function startApp(): Promise<void> {
   followFonts();
   acceptDrops();
   backend.onOpenFiles(() => void openWaiting());
-  backend.onCloseRequested(closeAll);
+  backend.onCloseRequested(async () => {
+    await settled();
+    return closeAll();
+  });
+  followWindows();
+  listenToWindows();
   let title = "";
   const showTitle = () => {
     const { list, active } = documents.get();
@@ -50,10 +57,11 @@ export async function startApp(): Promise<void> {
     const next = view ? `${view.title} - ${name}` : name;
     if (next === title) return;
     title = next;
-    void backend.setTitle(next);
+    void backend.setTitle(next, view?.title ?? "");
   };
   documents.subscribe(showTitle);
   product.subscribe(showTitle);
   void readProduct();
-  await start();
+  // A window that begins with the document of another one has nothing to open nor to recover.
+  await start(await receive());
 }
